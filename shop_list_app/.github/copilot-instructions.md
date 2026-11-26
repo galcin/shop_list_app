@@ -294,4 +294,30 @@ flutter test
   [info_row.dart](../lib/shared/widgets/display/info_row.dart) and
   [detail_row.dart](../lib/shared/widgets/display/detail_row.dart) widgets (no more hardcoded hex
   defaults) even though they're currently unused by the rewritten `ProductDetailPage`. Verified
-  `flutter analyze` clean across `lib/`.
+  `flutter analyze` clean across `lib/`.- 2026-11-11: Completed a large, multi-session bulk recipe-seeding task: added exactly 1500 new
+  recipes to [assets/data/recipes.json](../assets/data/recipes.json), taking the total from 445 to
+  1945 (492 → 1945 across the whole task once counting an earlier image-related baseline change),
+  using only the existing 447-product catalogue in
+  [assets/data/products.json](../assets/data/products.json) (zero new products added). Final
+  per-category counts: Main Courses 599 (from 149, +450), Soups 210 (+150), Desserts 198 (+151),
+  Salads 189 (+142), Pasta & Rice 189 (+144), Breakfast 162 (+106), Side Dishes 161 (+120), Snacks
+  & Appetizers 138 (+110), Sauces & Dips 99 (+80). Workflow used: drafted recipes in small JSON
+  batch files under a (now-deleted) `tool/seed/batches/` scratch directory, grep-searched
+  `assets/data/products.json` to confirm every ingredient's exact product name _before_ drafting
+  (catching mismatches like `Chickpeas`/`Black Beans`/`Lentils` needing to be
+  `Canned Chickpeas`/`Canned Beans`/`Canned Lentils`, `Rosemary` needing to be `Fresh Rosemary`,
+  `Sweetcorn` needing to be `Corn`, and `Puff Pastry` needing to be `Puff Pastry Dough`), then
+  merged each batch with `dart run tool/seed/merge_batches.dart --only <file>` (which
+  auto-slugifies recipe keys, auto-dedups by name, and reports unresolved-ingredient errors before
+  writing), and periodically ran `dart run tool/seed/validate_seed.dart` as a full integrity +
+  per-category-count checkpoint. Confirmed products NOT in the catalogue (avoid in future recipes
+  unless added deliberately): Turkey, Duck, Salmon, Cod, Tuna, Ham, Clams, Tilapia, Catfish,
+  Leeks, Rhubarb, Tortellini, Evaporated Milk, Rice Flour, Cajun Seasoning, Dulce de Leche, and
+  plain `Chickpeas`/`Black Beans`/`Lentils` (must use the `Canned `-prefixed names). Finalized by
+  running `dart run tool/seed/validate_seed.dart --write-manifest --bump-version` (bumped
+  [assets/data/seed_manifest.json](../assets/data/seed_manifest.json) to version 3, per the
+  2026-11-09 lesson that any bundled-seed content change must be paired with a manifest version
+  bump to reach already-seeded installs), deleting the scratch `tool/seed/batches/` directory and
+  its `_products_list.txt`/`_recipe_names.txt` helper files, and running the full `flutter test`
+  suite (258/258 passing). `tool/seed/merge_batches.dart` and `tool/seed/validate_seed.dart`
+  remain as permanent dev tools for any future bulk recipe additions.
