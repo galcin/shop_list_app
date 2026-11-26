@@ -321,3 +321,27 @@ flutter test
   its `_products_list.txt`/`_recipe_names.txt` helper files, and running the full `flutter test`
   suite (258/258 passing). `tool/seed/merge_batches.dart` and `tool/seed/validate_seed.dart`
   remain as permanent dev tools for any future bulk recipe additions.
+- 2026-11-26: App size check after the 1,945-recipe seed expansion found a fresh `flutter build
+apk --release` had grown to 161MB (universal APK), and `flutter build appbundle --release` was
+  147MB — almost entirely `assets/images/recipes/` (88.27MB across 1,945 files). Root cause: those
+  images are generated at 1024x1024 by
+  [tool/generate_recipe_image_flux.dart](../tool/generate_recipe_image_flux.dart) (50KB/file
+  budget) but the app only ever decodes them at 112px (list avatar, `cacheSize: 400`) or ~800px
+  (detail-page hero, `cacheSize: 800`) — see
+  [recipe_image.dart](../lib/features/recipes/presentation/widgets/recipe_image.dart) — so the
+  full source resolution was pure overhead. Added
+  [tool/shrink_recipe_images.dart](../tool/shrink_recipe_images.dart), a new permanent dev tool
+  that re-decodes each recipe WebP in place, downscales to `--max-dim` (preserving aspect, default
+  640px) and re-encodes lossy WebP stepping quality down until under `--budget-kb` (default 20KB),
+  overwriting only when smaller (filenames unchanged, so no `recipes.json` updates needed; safe to
+  re-run, a no-op once already shrunk). Dry-run sampling on 100 files compared **640px/20KB**
+  (-60%, est. ~35MB total) vs **512px/15KB** (-70%, est. ~26MB total); user picked the
+  640px/20KB conservative option to preserve detail-hero sharpness. Ran it for real on all 1,945
+  images: `assets/images/recipes/` went from 88.27MB → **35.28MB** (1,943 shrunk, 2 already under
+  budget, 0 failed). Rebuilt to confirm: `flutter build apk --release --split-per-abi` went from
+  ~120-123MB/ABI → **67.1MB (armeabi-v7a) / 69.2MB (arm64-v8a) / 70.7MB (x86_64)**, and `flutter
+build appbundle --release` went from 147.2MB → **94.2MB**. `products_ai` images were left
+  untouched (only 11.57MB across 447 files, not worth the quality trade-off). No app code or
+  `recipes.json` changed — only the on-disk image bytes — so no test/seed-manifest-version bump
+  was needed for this pass. If more headroom is needed later, `products_ai` and/or a lower
+  `--budget-kb`/`--max-dim` on recipes are the next levers.
