@@ -345,3 +345,21 @@ build appbundle --release` went from 147.2MB → **94.2MB**. `products_ai` image
   `recipes.json` changed — only the on-disk image bytes — so no test/seed-manifest-version bump
   was needed for this pass. If more headroom is needed later, `products_ai` and/or a lower
   `--budget-kb`/`--max-dim` on recipes are the next levers.
+- 2026-11-27: Took the "more headroom" lever from the entry above and shrank
+  `assets/images/products_ai/` too. Those 447 Flux-generated product photos (`square_hd` =
+  1024x1024, 50KB/file budget from
+  [tool/generate_product_image_flux.dart](../tool/generate_product_image_flux.dart)) are only ever
+  decoded on-screen up to 280px (the detail-page hero is 140 logical px via `ProductImageWidget`
+  with `cacheWidth`/`cacheHeight = size * 2` — see
+  [product_image_widget.dart](../lib/features/products/presentation/widgets/product_image_widget.dart)),
+  so the 1024px source was unused overhead, same root cause as the recipes case. Added
+  [tool/shrink_product_images.dart](../tool/shrink_product_images.dart) (near-identical to
+  `shrink_recipe_images.dart`, pointed at `assets/images/products_ai` with a smaller default
+  `--max-dim 320 --budget-kb 14`, sized to that 280px max decode width). Dry-run on all 447 files
+  showed 11.57MB → 2.68MB (-76.8%); ran it for real with no issues (0 failed, 0 already-small).
+  Filenames unchanged so no `products.json`/seed-manifest version bump needed — only on-disk image
+  bytes changed. Verified with a fresh release build: `flutter build apk --release
+  --split-per-abi` went from 67.1/69.2/70.7MB (armeabi-v7a/arm64-v8a/x86_64) → **58.4MB / 60.6MB /
+  62.0MB**, and `flutter build appbundle --release` went from 94.2MB → **85.9MB** — matching the
+  ~8.9MB saved on disk. Combined with the 2026-11-26 recipes shrink, total reduction from the
+  original unshrunk baseline (161MB universal APK / 147.2MB .aab) is now ~42% smaller.
