@@ -1,4 +1,6 @@
 import 'package:shop_list_app/features/meal_planning/domain/entities/meal_plan.dart';
+import 'package:shop_list_app/features/meal_planning/domain/entities/meal_slot.dart';
+import 'package:shop_list_app/features/meal_planning/domain/entities/meal_type.dart';
 
 /// Repository interface for meal planning operations.
 abstract class IMealPlanRepository {
@@ -17,6 +19,14 @@ abstract class IMealPlanRepository {
   Future<void> assignRecipeToSlot({
     required int slotId,
     required int recipeId,
+  });
+
+  /// Add an extra meal slot for a day/meal type that already has one, e.g.
+  /// a second breakfast. Returns the newly created (empty) slot.
+  Future<MealSlot> addExtraSlot({
+    required int planId,
+    required DateTime date,
+    required MealType mealType,
   });
 
   /// Clear a meal slot (remove recipe assignment).

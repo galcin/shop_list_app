@@ -239,23 +239,115 @@ class MenuView extends ConsumerWidget {
           ),
         ),
         ...MealType.values.map((mealType) {
-          final slot = slots.firstWhere(
-            (s) => s.mealType == mealType,
-            orElse: () => MealSlot(
+          final typeSlots = slots.where((s) => s.mealType == mealType).toList();
+          if (typeSlots.isEmpty) {
+            typeSlots.add(MealSlot(
               planId: plan.id!,
               date: date,
               mealType: mealType,
-            ),
-          );
-          return _buildMealSlot(context, ref, slot, mealType);
+            ));
+          }
+          return _buildMealTypeSection(
+              context, ref, plan, date, typeSlots, mealType);
         }),
         const SizedBox(height: 16),
       ],
     );
   }
 
+  Widget _buildMealTypeSection(
+    BuildContext context,
+    WidgetRef ref,
+    MealPlan plan,
+    DateTime date,
+    List<MealSlot> typeSlots,
+    MealType mealType,
+  ) {
+    final accentColor = _getMealAccentColor(mealType);
+    final hasEmptySlot = typeSlots.any((s) => s.isEmpty);
+    final recipeIdsInUse = typeSlots
+        .where((s) => s.recipeId != null)
+        .map((s) => s.recipeId!)
+        .toSet();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final slot in typeSlots)
+          _buildMealSlot(
+            context,
+            ref,
+            slot,
+            mealType,
+            excludedRecipeIds: recipeIdsInUse
+                .difference({if (slot.recipeId != null) slot.recipeId!}),
+          ),
+        if (!hasEmptySlot)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _addExtraMeal(context, ref, plan, date, mealType),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.add_circle_outline,
+                        color: accentColor, size: 18),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Add another ${_getMealLabel(mealType)}',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: accentColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _addExtraMeal(BuildContext context, WidgetRef ref, MealPlan plan,
+      DateTime date, MealType mealType) async {
+    if (plan.id == null) return;
+    final slots = plan.getSlotsForDate(date);
+    final excludedRecipeIds = slots
+        .where((s) => s.mealType == mealType && s.recipeId != null)
+        .map((s) => s.recipeId!)
+        .toSet();
+    try {
+      final newSlot =
+          await ref.read(weeklyMealPlanProvider.notifier).addExtraSlot(
+                planId: plan.id!,
+                date: date,
+                mealType: mealType,
+              );
+      if (context.mounted) {
+        _showRecipePicker(context, ref, newSlot,
+            excludedRecipeIds: excludedRecipeIds);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not add meal: $e')),
+        );
+      }
+    }
+  }
+
   Widget _buildMealSlot(
-      BuildContext context, WidgetRef ref, MealSlot slot, MealType mealType) {
+    BuildContext context,
+    WidgetRef ref,
+    MealSlot slot,
+    MealType mealType, {
+    Set<int> excludedRecipeIds = const {},
+  }) {
     final colors = Theme.of(context).colorScheme;
     final isEmpty = slot.isEmpty;
     final icon = _getMealIcon(mealType);
@@ -267,9 +359,11 @@ class MenuView extends ConsumerWidget {
       child: GestureDetector(
         onTap: () {
           if (isEmpty) {
-            _showRecipePicker(context, ref, slot);
+            _showRecipePicker(context, ref, slot,
+                excludedRecipeIds: excludedRecipeIds);
           } else {
-            _showSlotContextMenu(context, ref, slot);
+            _showSlotContextMenu(context, ref, slot,
+                excludedRecipeIds: excludedRecipeIds);
           }
         },
         child: isEmpty
@@ -474,17 +568,40 @@ class MenuView extends ConsumerWidget {
     return '${_getShortDayName(date)}, ${_formatDate(date)}';
   }
 
-  void _showRecipePicker(BuildContext context, WidgetRef ref, MealSlot slot) {
-    showModalBottomSheet(
+  Future<void> _showRecipePicker(
+    BuildContext context,
+    WidgetRef ref,
+    MealSlot slot, {
+    Set<int> excludedRecipeIds = const {},
+  }) async {
+    final assigned = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => RecipePickerBottomSheet(slot: slot),
+      builder: (context) => RecipePickerBottomSheet(
+        slot: slot,
+        excludedRecipeIds: excludedRecipeIds,
+      ),
     );
+
+    // An extra slot that's dismissed without picking a recipe would
+    // otherwise sit around empty forever — delete it instead, since only
+    // the one default slot per meal type/day is meant to stay empty.
+    if (assigned != true && slot.isExtra && slot.isEmpty && slot.id != null) {
+      try {
+        await ref.read(weeklyMealPlanProvider.notifier).clearSlot(slot.id!);
+      } catch (_) {
+        // Best-effort cleanup; leaving the empty extra slot is harmless.
+      }
+    }
   }
 
   void _showSlotContextMenu(
-      BuildContext context, WidgetRef ref, MealSlot slot) {
+    BuildContext context,
+    WidgetRef ref,
+    MealSlot slot, {
+    Set<int> excludedRecipeIds = const {},
+  }) {
     final colors = Theme.of(context).colorScheme;
     showModalBottomSheet(
       context: context,
@@ -496,19 +613,32 @@ class MenuView extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (slot.recipeId != null)
+              ListTile(
+                leading: Icon(Icons.menu_book, color: colors.onSurface),
+                title: Text('View Recipe',
+                    style: TextStyle(color: colors.onSurface)),
+                onTap: () {
+                  Navigator.pop(context);
+                  context.push('/recipes/${slot.recipeId}');
+                },
+              ),
             ListTile(
               leading: Icon(Icons.edit, color: colors.onSurface),
               title: Text('Change Recipe',
                   style: TextStyle(color: colors.onSurface)),
               onTap: () {
                 Navigator.pop(context);
-                _showRecipePicker(context, ref, slot);
+                _showRecipePicker(context, ref, slot,
+                    excludedRecipeIds: excludedRecipeIds);
               },
             ),
             ListTile(
               leading: const Icon(Icons.clear, color: Colors.red),
-              title:
-                  const Text('Clear Slot', style: TextStyle(color: Colors.red)),
+              title: Text(
+                slot.isExtra ? 'Remove Meal' : 'Clear Slot',
+                style: const TextStyle(color: Colors.red),
+              ),
               onTap: () async {
                 Navigator.pop(context);
                 try {
@@ -711,7 +841,7 @@ class MenuView extends ConsumerWidget {
     );
 
     try {
-      final int listId = await ref
+      final generated = await ref
           .read(weeklyMealPlanProvider.notifier)
           .generateShoppingList(planId: plan.id!, listName: listName)
           .timeout(
@@ -722,6 +852,7 @@ class MenuView extends ConsumerWidget {
           );
         },
       );
+      final listId = generated.listId;
 
       if (context.mounted && dialogContext.mounted) {
         Navigator.of(dialogContext).pop(); // Close loading dialog
@@ -729,7 +860,13 @@ class MenuView extends ConsumerWidget {
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
           SnackBar(
-            content: Text('Shopping list "$listName" created!'),
+            content: Text(
+              generated.coveredByPantryCount > 0
+                  ? 'Shopping list "$listName" created! '
+                      '${generated.coveredByPantryCount} item${generated.coveredByPantryCount == 1 ? '' : 's'} '
+                      'already covered by your pantry.'
+                  : 'Shopping list "$listName" created!',
+            ),
             backgroundColor: const Color(0xFF4CAF50),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 3),

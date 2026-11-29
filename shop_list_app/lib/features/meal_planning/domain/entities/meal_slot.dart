@@ -11,6 +11,7 @@ class MealSlot extends Equatable {
   final String? recipeName; // Denormalized for display
   final String? recipeImageUrl; // Denormalized for display
   final String? customName;
+  final bool isExtra;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -23,6 +24,7 @@ class MealSlot extends Equatable {
     this.recipeName,
     this.recipeImageUrl,
     this.customName,
+    this.isExtra = false,
     this.createdAt,
     this.updatedAt,
   });
@@ -42,6 +44,7 @@ class MealSlot extends Equatable {
     String? recipeName,
     String? recipeImageUrl,
     String? customName,
+    bool? isExtra,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -54,6 +57,7 @@ class MealSlot extends Equatable {
       recipeName: recipeName ?? this.recipeName,
       recipeImageUrl: recipeImageUrl ?? this.recipeImageUrl,
       customName: customName ?? this.customName,
+      isExtra: isExtra ?? this.isExtra,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -70,6 +74,7 @@ class MealSlot extends Equatable {
       recipeName: null,
       recipeImageUrl: null,
       customName: null,
+      isExtra: isExtra,
       createdAt: createdAt,
       updatedAt: DateTime.now(),
     );
@@ -85,6 +90,7 @@ class MealSlot extends Equatable {
         recipeName,
         recipeImageUrl,
         customName,
+        isExtra,
         createdAt,
         updatedAt,
       ];

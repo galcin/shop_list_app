@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shop_list_app/features/meal_planning/domain/entities/meal_plan.dart';
+import 'package:shop_list_app/features/meal_planning/domain/entities/meal_slot.dart';
+import 'package:shop_list_app/features/meal_planning/domain/entities/meal_type.dart';
 import 'package:shop_list_app/features/meal_planning/domain/repositories/i_meal_plan_repository.dart';
 import 'package:shop_list_app/features/meal_planning/domain/usecases/clear_meal_slot_use_case.dart';
 
@@ -51,6 +53,13 @@ class FakeMealPlanRepository implements IMealPlanRepository {
 
   @override
   Future<List<int>> getAssignedRecipeIds(int planId) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<MealSlot> addExtraSlot(
+          {required int planId,
+          required DateTime date,
+          required MealType mealType}) async =>
       throw UnimplementedError();
 }
 

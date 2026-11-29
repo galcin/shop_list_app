@@ -52,7 +52,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   /// Step-by-step migration strategy.
   ///
@@ -70,6 +70,8 @@ class AppDatabase extends _$AppDatabase {
   ///           gain default_unit/aliases/is_built_in; recipe ingredients move
   ///           from a JSON column into the recipe_ingredients table; recipes
   ///           gain is_built_in/seed_key/timestamps; app_meta table added.
+  /// v11 → v12: is_extra on meal_slots — lets a day have more than one
+  ///           breakfast/lunch/dinner entry.
   @override
   MigrationStrategy get migration {
     return MigrationStrategy(
@@ -137,6 +139,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 11) {
           await _migrateToV11(m);
         }
+        if (from < 12) {
+          await _tryAddColumn(m, mealSlots, mealSlots.isExtra);
+        }
         AppLogger.instance.info('[DB] onUpgrade complete');
       },
       beforeOpen: (details) async {
@@ -188,8 +193,7 @@ class AppDatabase extends _$AppDatabase {
         recipes.updatedAt,
       ],
       columnTransformer: {
-        recipes.favorite:
-            const CustomExpression<bool>('COALESCE(favorite, 0)'),
+        recipes.favorite: const CustomExpression<bool>('COALESCE(favorite, 0)'),
       },
     ));
     await m.createIndex(idxRecipesName);
@@ -239,8 +243,8 @@ class AppDatabase extends _$AppDatabase {
     if (companions.isNotEmpty) {
       await batch((b) => b.insertAll(recipeIngredients, companions));
     }
-    AppLogger.instance.info(
-        '[DB] Copied ${companions.length} ingredient rows from JSON');
+    AppLogger.instance
+        .info('[DB] Copied ${companions.length} ingredient rows from JSON');
   }
 
   // ── Migration helpers ──────────────────────────────────────────────────────
@@ -251,8 +255,8 @@ class AppDatabase extends _$AppDatabase {
       await m.createTable(table);
       AppLogger.instance.info('[DB] Created $label table');
     } catch (e) {
-      AppLogger.instance.warning('[DB] $label already exists (skipped)',
-          error: e);
+      AppLogger.instance
+          .warning('[DB] $label already exists (skipped)', error: e);
     }
   }
 
@@ -268,7 +272,8 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
-  Future<void> _tryRawAddColumn(String table, String column, String type) async {
+  Future<void> _tryRawAddColumn(
+      String table, String column, String type) async {
     try {
       await customStatement('ALTER TABLE $table ADD COLUMN $column $type');
       AppLogger.instance.info('[DB] Added column $column to $table');

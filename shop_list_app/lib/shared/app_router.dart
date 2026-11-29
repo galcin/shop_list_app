@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 import 'package:shop_list_app/core/navigation/app_route.dart';
+import 'package:shop_list_app/features/backup/presentation/pages/data_management_page.dart';
 import 'package:shop_list_app/features/meal_planning/presentation/pages/menu_view.dart';
 import 'package:shop_list_app/features/pantry/presentation/pages/pantry_page.dart';
 import 'package:shop_list_app/features/product_category/presentation/pages/product_category_view_page.dart';
@@ -122,6 +123,10 @@ final appRouter = GoRouter(
                 GoRoute(
                   path: 'diagnostics',
                   builder: (context, state) => const DiagnosticsPage(),
+                ),
+                GoRoute(
+                  path: 'data',
+                  builder: (context, state) => const DataManagementPage(),
                 ),
               ],
             ),

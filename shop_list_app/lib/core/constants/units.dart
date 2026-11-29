@@ -186,4 +186,48 @@ class Units {
 
   /// Label used inside pickers (shows a dash for the empty unit).
   static String pickerLabel(String code) => code == none ? '—' : code;
+
+  // ── Exact-conversion groups ────────────────────────────────────────────────
+  //
+  // Only unit pairs that convert *exactly*, independent of the ingredient's
+  // density (e.g. 1 kg is always 1000 g; 1 tbsp is always 3 tsp) are grouped
+  // here. Crossing between mass and volume (e.g. tbsp <-> g) needs an
+  // ingredient-specific density we don't have, so it is deliberately left
+  // out — merging those would silently produce a wrong quantity, which is
+  // worse than showing two separate shopping-list lines.
+
+  /// Grams-per-unit for every mass unit, keyed by canonical code.
+  static const Map<String, double> _gramsPerUnit = {g: 1, kg: 1000};
+
+  /// Millilitres-per-unit for every volume unit, keyed by canonical code.
+  static const Map<String, double> _millilitresPerUnit = {
+    ml: 1,
+    l: 1000,
+    tsp: 4.92892,
+    tbsp: 14.7868,
+    cup: 236.588,
+  };
+
+  /// `'mass'`, `'volume'`, or `null` when [code] has no exact conversion to
+  /// other units (e.g. `pcs`, `clove`, `pinch`, `none`).
+  static String? conversionGroup(String code) {
+    if (_gramsPerUnit.containsKey(code)) return 'mass';
+    if (_millilitresPerUnit.containsKey(code)) return 'volume';
+    return null;
+  }
+
+  /// Converts [quantity] of [code] into the group's base unit (grams for
+  /// mass, millilitres for volume). Returns null if [code] isn't part of an
+  /// exact-conversion group.
+  static double? toBaseUnit(String code, double quantity) {
+    final grams = _gramsPerUnit[code];
+    if (grams != null) return quantity * grams;
+    final millilitres = _millilitresPerUnit[code];
+    if (millilitres != null) return quantity * millilitres;
+    return null;
+  }
+
+  /// The base unit code for a conversion [group] (`g` for mass, `ml` for
+  /// volume).
+  static String baseUnitFor(String group) => group == 'mass' ? g : ml;
 }

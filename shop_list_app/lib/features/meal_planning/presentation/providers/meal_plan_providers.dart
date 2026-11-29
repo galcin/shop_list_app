@@ -4,7 +4,9 @@ import 'package:shop_list_app/features/meal_planning/data/datasources/meal_plan_
 import 'package:shop_list_app/features/meal_planning/data/repositories/meal_plan_repository.dart';
 import 'package:shop_list_app/features/meal_planning/domain/entities/meal_plan.dart';
 import 'package:shop_list_app/features/meal_planning/domain/entities/meal_slot.dart';
+import 'package:shop_list_app/features/meal_planning/domain/entities/meal_type.dart';
 import 'package:shop_list_app/features/meal_planning/domain/repositories/i_meal_plan_repository.dart';
+import 'package:shop_list_app/features/meal_planning/domain/usecases/add_extra_meal_slot_use_case.dart';
 import 'package:shop_list_app/features/meal_planning/domain/usecases/assign_recipe_to_slot_use_case.dart';
 import 'package:shop_list_app/features/meal_planning/domain/usecases/clear_day_use_case.dart';
 import 'package:shop_list_app/features/meal_planning/domain/usecases/clear_meal_slot_use_case.dart';
@@ -13,6 +15,7 @@ import 'package:shop_list_app/features/meal_planning/domain/usecases/duplicate_m
 import 'package:shop_list_app/features/meal_planning/domain/usecases/generate_shopping_list_from_plan_use_case.dart';
 import 'package:shop_list_app/features/meal_planning/domain/usecases/get_or_create_weekly_plan_use_case.dart';
 import 'package:shop_list_app/features/meal_planning/domain/usecases/watch_weekly_plan_use_case.dart';
+import 'package:shop_list_app/features/pantry/presentation/providers/pantry_providers.dart';
 import 'package:shop_list_app/features/products/presentation/providers/product_providers.dart';
 import 'package:shop_list_app/features/recipes/presentation/providers/recipe_providers.dart';
 import 'package:shop_list_app/features/shopping_lists/presentation/providers/shopping_list_providers.dart';
@@ -43,6 +46,11 @@ final assignRecipeToSlotUseCaseProvider =
   return AssignRecipeToSlotUseCase(ref.watch(mealPlanRepositoryProvider));
 });
 
+final addExtraMealSlotUseCaseProvider =
+    Provider<AddExtraMealSlotUseCase>((ref) {
+  return AddExtraMealSlotUseCase(ref.watch(mealPlanRepositoryProvider));
+});
+
 final clearMealSlotUseCaseProvider = Provider<ClearMealSlotUseCase>((ref) {
   return ClearMealSlotUseCase(ref.watch(mealPlanRepositoryProvider));
 });
@@ -67,6 +75,7 @@ final generateShoppingListFromPlanUseCaseProvider =
     ref.watch(recipeRepositoryProvider),
     ref.watch(shoppingListRepositoryProvider),
     ref.watch(productRepositoryProvider),
+    ref.watch(pantryRepositoryProvider),
   );
 });
 
@@ -238,6 +247,24 @@ class WeeklyMealPlanNotifier extends StreamNotifier<MealPlan?> {
     result.fold((failure) => throw Exception(failure.message), (_) {});
   }
 
+  /// Add an extra meal slot for a day that already has one (e.g. a second
+  /// breakfast). Returns the newly created, empty slot.
+  Future<MealSlot> addExtraSlot({
+    required int planId,
+    required DateTime date,
+    required MealType mealType,
+  }) async {
+    final result = await ref.read(addExtraMealSlotUseCaseProvider).call(
+          planId: planId,
+          date: date,
+          mealType: mealType,
+        );
+    return result.fold(
+      (failure) => throw Exception(failure.message),
+      (slot) => slot,
+    );
+  }
+
   Future<void> clearDay({
     required int planId,
     required DateTime date,
@@ -265,8 +292,9 @@ class WeeklyMealPlanNotifier extends StreamNotifier<MealPlan?> {
     result.fold((failure) => throw Exception(failure.message), (_) {});
   }
 
-  /// Generate a shopping list from the current meal plan.
-  Future<int> generateShoppingList({
+  /// Generate a shopping list from the current meal plan. Ingredients
+  /// already covered by pantry stock are left off the list.
+  Future<GeneratedShoppingList> generateShoppingList({
     required int planId,
     required String listName,
   }) async {
@@ -277,7 +305,7 @@ class WeeklyMealPlanNotifier extends StreamNotifier<MealPlan?> {
             );
     return result.fold(
       (failure) => throw Exception(failure.message),
-      (listId) => listId,
+      (generated) => generated,
     );
   }
 }

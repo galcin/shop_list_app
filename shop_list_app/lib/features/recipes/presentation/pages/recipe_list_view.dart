@@ -116,7 +116,8 @@ class _RecipeListViewState extends ConsumerState<RecipeListView> {
   }
 
   AppBar _buildAppBar(BuildContext context) {
-    final count = ref.watch(recipeListProvider).asData?.value.length;
+    final recipes = ref.watch(filteredRecipesProvider).asData?.value;
+    final count = recipes != null ? _applyFilter(recipes).length : null;
     return AppBar(
       backgroundColor: context.colorScheme.surface,
       elevation: 0,

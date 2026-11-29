@@ -25,6 +25,11 @@ class MealSlots extends Table {
   /// Optional custom name (if no recipe is assigned).
   TextColumn get customName => text().nullable()();
 
+  /// Whether this is an extra meal added on top of the default single slot
+  /// for this (date, mealType). Extra slots are deleted entirely when
+  /// cleared, instead of being kept around empty like the default slot.
+  BoolColumn get isExtra => boolean().withDefault(const Constant(false))();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }

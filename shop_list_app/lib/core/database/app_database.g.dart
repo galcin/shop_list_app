@@ -3761,6 +3761,16 @@ class $MealSlotsTable extends MealSlots
   late final GeneratedColumn<String> customName = GeneratedColumn<String>(
       'custom_name', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _isExtraMeta =
+      const VerificationMeta('isExtra');
+  @override
+  late final GeneratedColumn<bool> isExtra = GeneratedColumn<bool>(
+      'is_extra', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_extra" IN (0, 1))'),
+      defaultValue: const Constant(false));
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -3778,8 +3788,17 @@ class $MealSlotsTable extends MealSlots
       requiredDuringInsert: false,
       defaultValue: currentDateAndTime);
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, planId, date, mealType, recipeId, customName, createdAt, updatedAt];
+  List<GeneratedColumn> get $columns => [
+        id,
+        planId,
+        date,
+        mealType,
+        recipeId,
+        customName,
+        isExtra,
+        createdAt,
+        updatedAt
+      ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3815,6 +3834,10 @@ class $MealSlotsTable extends MealSlots
           customName.isAcceptableOrUnknown(
               data['custom_name']!, _customNameMeta));
     }
+    if (data.containsKey('is_extra')) {
+      context.handle(_isExtraMeta,
+          isExtra.isAcceptableOrUnknown(data['is_extra']!, _isExtraMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -3845,6 +3868,8 @@ class $MealSlotsTable extends MealSlots
           .read(DriftSqlType.int, data['${effectivePrefix}recipe_id']),
       customName: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}custom_name']),
+      isExtra: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_extra'])!,
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -3878,6 +3903,11 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
 
   /// Optional custom name (if no recipe is assigned).
   final String? customName;
+
+  /// Whether this is an extra meal added on top of the default single slot
+  /// for this (date, mealType). Extra slots are deleted entirely when
+  /// cleared, instead of being kept around empty like the default slot.
+  final bool isExtra;
   final DateTime createdAt;
   final DateTime updatedAt;
   const MealSlot(
@@ -3887,6 +3917,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
       required this.mealType,
       this.recipeId,
       this.customName,
+      required this.isExtra,
       required this.createdAt,
       required this.updatedAt});
   @override
@@ -3905,6 +3936,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
     if (!nullToAbsent || customName != null) {
       map['custom_name'] = Variable<String>(customName);
     }
+    map['is_extra'] = Variable<bool>(isExtra);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -3922,6 +3954,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
       customName: customName == null && nullToAbsent
           ? const Value.absent()
           : Value(customName),
+      isExtra: Value(isExtra),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -3938,6 +3971,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
           .fromJson(serializer.fromJson<int>(json['mealType'])),
       recipeId: serializer.fromJson<int?>(json['recipeId']),
       customName: serializer.fromJson<String?>(json['customName']),
+      isExtra: serializer.fromJson<bool>(json['isExtra']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -3953,6 +3987,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
           .toJson<int>($MealSlotsTable.$convertermealType.toJson(mealType)),
       'recipeId': serializer.toJson<int?>(recipeId),
       'customName': serializer.toJson<String?>(customName),
+      'isExtra': serializer.toJson<bool>(isExtra),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -3965,6 +4000,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
           MealType? mealType,
           Value<int?> recipeId = const Value.absent(),
           Value<String?> customName = const Value.absent(),
+          bool? isExtra,
           DateTime? createdAt,
           DateTime? updatedAt}) =>
       MealSlot(
@@ -3974,6 +4010,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
         mealType: mealType ?? this.mealType,
         recipeId: recipeId.present ? recipeId.value : this.recipeId,
         customName: customName.present ? customName.value : this.customName,
+        isExtra: isExtra ?? this.isExtra,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );
@@ -3986,6 +4023,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
       recipeId: data.recipeId.present ? data.recipeId.value : this.recipeId,
       customName:
           data.customName.present ? data.customName.value : this.customName,
+      isExtra: data.isExtra.present ? data.isExtra.value : this.isExtra,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -4000,6 +4038,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
           ..write('mealType: $mealType, ')
           ..write('recipeId: $recipeId, ')
           ..write('customName: $customName, ')
+          ..write('isExtra: $isExtra, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -4007,8 +4046,8 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
   }
 
   @override
-  int get hashCode => Object.hash(
-      id, planId, date, mealType, recipeId, customName, createdAt, updatedAt);
+  int get hashCode => Object.hash(id, planId, date, mealType, recipeId,
+      customName, isExtra, createdAt, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4019,6 +4058,7 @@ class MealSlot extends DataClass implements Insertable<MealSlot> {
           other.mealType == this.mealType &&
           other.recipeId == this.recipeId &&
           other.customName == this.customName &&
+          other.isExtra == this.isExtra &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -4030,6 +4070,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
   final Value<MealType> mealType;
   final Value<int?> recipeId;
   final Value<String?> customName;
+  final Value<bool> isExtra;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   const MealSlotsCompanion({
@@ -4039,6 +4080,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
     this.mealType = const Value.absent(),
     this.recipeId = const Value.absent(),
     this.customName = const Value.absent(),
+    this.isExtra = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -4049,6 +4091,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
     required MealType mealType,
     this.recipeId = const Value.absent(),
     this.customName = const Value.absent(),
+    this.isExtra = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   })  : planId = Value(planId),
@@ -4061,6 +4104,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
     Expression<int>? mealType,
     Expression<int>? recipeId,
     Expression<String>? customName,
+    Expression<bool>? isExtra,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
   }) {
@@ -4071,6 +4115,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
       if (mealType != null) 'meal_type': mealType,
       if (recipeId != null) 'recipe_id': recipeId,
       if (customName != null) 'custom_name': customName,
+      if (isExtra != null) 'is_extra': isExtra,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -4083,6 +4128,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
       Value<MealType>? mealType,
       Value<int?>? recipeId,
       Value<String?>? customName,
+      Value<bool>? isExtra,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt}) {
     return MealSlotsCompanion(
@@ -4092,6 +4138,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
       mealType: mealType ?? this.mealType,
       recipeId: recipeId ?? this.recipeId,
       customName: customName ?? this.customName,
+      isExtra: isExtra ?? this.isExtra,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -4119,6 +4166,9 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
     if (customName.present) {
       map['custom_name'] = Variable<String>(customName.value);
     }
+    if (isExtra.present) {
+      map['is_extra'] = Variable<bool>(isExtra.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4137,6 +4187,7 @@ class MealSlotsCompanion extends UpdateCompanion<MealSlot> {
           ..write('mealType: $mealType, ')
           ..write('recipeId: $recipeId, ')
           ..write('customName: $customName, ')
+          ..write('isExtra: $isExtra, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -8219,6 +8270,7 @@ typedef $$MealSlotsTableCreateCompanionBuilder = MealSlotsCompanion Function({
   required MealType mealType,
   Value<int?> recipeId,
   Value<String?> customName,
+  Value<bool> isExtra,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
 });
@@ -8229,6 +8281,7 @@ typedef $$MealSlotsTableUpdateCompanionBuilder = MealSlotsCompanion Function({
   Value<MealType> mealType,
   Value<int?> recipeId,
   Value<String?> customName,
+  Value<bool> isExtra,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
 });
@@ -8288,6 +8341,9 @@ class $$MealSlotsTableFilterComposer
 
   ColumnFilters<String> get customName => $composableBuilder(
       column: $table.customName, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isExtra => $composableBuilder(
+      column: $table.isExtra, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -8357,6 +8413,9 @@ class $$MealSlotsTableOrderingComposer
   ColumnOrderings<String> get customName => $composableBuilder(
       column: $table.customName, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<bool> get isExtra => $composableBuilder(
+      column: $table.isExtra, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -8424,6 +8483,9 @@ class $$MealSlotsTableAnnotationComposer
 
   GeneratedColumn<String> get customName => $composableBuilder(
       column: $table.customName, builder: (column) => column);
+
+  GeneratedColumn<bool> get isExtra =>
+      $composableBuilder(column: $table.isExtra, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -8501,6 +8563,7 @@ class $$MealSlotsTableTableManager extends RootTableManager<
             Value<MealType> mealType = const Value.absent(),
             Value<int?> recipeId = const Value.absent(),
             Value<String?> customName = const Value.absent(),
+            Value<bool> isExtra = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
           }) =>
@@ -8511,6 +8574,7 @@ class $$MealSlotsTableTableManager extends RootTableManager<
             mealType: mealType,
             recipeId: recipeId,
             customName: customName,
+            isExtra: isExtra,
             createdAt: createdAt,
             updatedAt: updatedAt,
           ),
@@ -8521,6 +8585,7 @@ class $$MealSlotsTableTableManager extends RootTableManager<
             required MealType mealType,
             Value<int?> recipeId = const Value.absent(),
             Value<String?> customName = const Value.absent(),
+            Value<bool> isExtra = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
           }) =>
@@ -8531,6 +8596,7 @@ class $$MealSlotsTableTableManager extends RootTableManager<
             mealType: mealType,
             recipeId: recipeId,
             customName: customName,
+            isExtra: isExtra,
             createdAt: createdAt,
             updatedAt: updatedAt,
           ),
