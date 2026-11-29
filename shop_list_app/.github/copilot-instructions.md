@@ -126,6 +126,8 @@ flutter test
   Pantry feature (use cases, repository methods, filters, computed properties).
 - [PANTRY_IMPLEMENTATION_SUMMARY.md](../PANTRY_IMPLEMENTATION_SUMMARY.md) and
   [PANTRY_ERRORS_FIXED.md](../PANTRY_ERRORS_FIXED.md) — history of pantry feature work and fixes.
+- [FAMILY_SYNC_PLAN.md](../FAMILY_SYNC_PLAN.md) — planned (not started) household/family data sync
+  feature: self-hosted relay server + client-side last-write-wins merge, phased implementation plan.
 
 ## Session Log (append notable decisions/changes here)
 
