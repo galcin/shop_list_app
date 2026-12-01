@@ -314,11 +314,32 @@ class SeedService {
     final now = DateTime.now();
     var unresolved = 0;
 
+    // Built-in recipes that used to ship with the app but were removed from
+    // the bundled seed (e.g. merged into another recipe as alternatives) —
+    // drop them so upgraded installs don't keep a stale, orphaned copy
+    // forever. User edits (isBuiltIn cleared) are left untouched; cascades
+    // to recipe_ingredients / recipe_ingredient_alternatives automatically.
+    final seedKeys = seeds.map((s) => s.key).toSet();
+    final orphanIds = [
+      for (final row in existing)
+        if (row.isBuiltIn &&
+            row.seedKey != null &&
+            !seedKeys.contains(row.seedKey))
+          row.id,
+    ];
+    if (orphanIds.isNotEmpty) {
+      await (_db.delete(_db.recipes)..where((t) => t.id.isIn(orphanIds))).go();
+      AppLogger.instance.info(
+          '[Seed] Removed ${orphanIds.length} orphaned built-in recipe(s) '
+          'no longer in the bundled seed');
+    }
+
     final newRecipes = <RecipesCompanion>[];
     final newRecipeIngredients = <SeedRecipe>[];
     final recipeUpdates = <(int, RecipesCompanion)>[];
     final ingredientResetIds = <int>[];
     final allIngredientCompanions = <RecipeIngredientsCompanion>[];
+    final pendingAlternatives = <_PendingAlternative>[];
 
     for (final seed in seeds) {
       final existingRow =
@@ -338,6 +359,7 @@ class SeedService {
       final built = _ingredientCompanions(existingRow.id, seed, products);
       unresolved += built.unresolved;
       allIngredientCompanions.addAll(built.companions);
+      pendingAlternatives.addAll(built.pendingAlternatives);
     }
 
     // Batch every existing-recipe update (and the ingredient rows that go
@@ -353,11 +375,13 @@ class SeedService {
       });
     }
     if (ingredientResetIds.isNotEmpty) {
+      // Cascades to recipe_ingredient_alternatives automatically.
       await (_db.delete(_db.recipeIngredients)
             ..where((t) => t.recipeId.isIn(ingredientResetIds)))
           .go();
     }
 
+    final newRecipeIds = <int>[];
     if (newRecipes.isNotEmpty) {
       await _db.batch((b) => b.insertAll(_db.recipes, newRecipes));
       final keys = newRecipeIngredients.map((r) => r.key).toList();
@@ -368,15 +392,48 @@ class SeedService {
       for (final seed in newRecipeIngredients) {
         final id = idByKey[seed.key];
         if (id == null) continue;
+        newRecipeIds.add(id);
         final built = _ingredientCompanions(id, seed, products);
         unresolved += built.unresolved;
         allIngredientCompanions.addAll(built.companions);
+        pendingAlternatives.addAll(built.pendingAlternatives);
       }
     }
 
     if (allIngredientCompanions.isNotEmpty) {
       await _db.batch(
           (b) => b.insertAll(_db.recipeIngredients, allIngredientCompanions));
+    }
+
+    if (pendingAlternatives.isNotEmpty) {
+      // recipe_ingredients rows don't come back with ids from a batch
+      // insert, so read them back by (recipeId, sortOrder) — deterministic
+      // since we just wrote them in that order — to attach alternatives.
+      final affectedRecipeIds = {...ingredientResetIds, ...newRecipeIds};
+      final insertedRows = await (_db.select(_db.recipeIngredients)
+            ..where((t) => t.recipeId.isIn(affectedRecipeIds.toList())))
+          .get();
+      final idByRecipeAndSort = <(int, int), int>{
+        for (final r in insertedRows) (r.recipeId, r.sortOrder): r.id,
+      };
+      final altCompanions = <RecipeIngredientAlternativesCompanion>[];
+      for (final pending in pendingAlternatives) {
+        final lineId = idByRecipeAndSort[(pending.recipeId, pending.sortOrder)];
+        if (lineId == null) continue;
+        altCompanions.add(RecipeIngredientAlternativesCompanion.insert(
+          recipeIngredientId: lineId,
+          productId: Value(pending.productId),
+          name: pending.name,
+          quantity: Value(pending.quantity),
+          unit: Value(pending.unit),
+          note: Value(pending.note),
+          sortOrder: Value(pending.altSortOrder),
+        ));
+      }
+      if (altCompanions.isNotEmpty) {
+        await _db.batch((b) =>
+            b.insertAll(_db.recipeIngredientAlternatives, altCompanions));
+      }
     }
     return unresolved;
   }
@@ -404,6 +461,7 @@ class SeedService {
       int recipeId, SeedRecipe seed, _ProductIndex products) {
     var unresolved = 0;
     final companions = <RecipeIngredientsCompanion>[];
+    final pendingAlternatives = <_PendingAlternative>[];
     for (var i = 0; i < seed.ingredients.length; i++) {
       final ing = seed.ingredients[i];
       final productId = products.resolve(ing.product);
@@ -420,16 +478,63 @@ class SeedService {
         unit: Value(ing.unit),
         note: Value(ing.note),
         sortOrder: Value(i),
+        optional: Value(ing.optional),
       ));
+      for (var j = 0; j < ing.alternatives.length; j++) {
+        final alt = ing.alternatives[j];
+        final altProductId = products.resolve(alt.product);
+        if (altProductId == null) {
+          unresolved++;
+          AppLogger.instance.warning(
+              '[Seed] "${seed.name}": no catalogue product for alternative '
+              '"${alt.product}"');
+        }
+        pendingAlternatives.add(_PendingAlternative(
+          recipeId: recipeId,
+          sortOrder: i,
+          altSortOrder: j,
+          productId: altProductId,
+          name: alt.displayName,
+          quantity: alt.quantity,
+          unit: alt.unit,
+          note: alt.note,
+        ));
+      }
     }
-    return _BuiltIngredients(companions, unresolved);
+    return _BuiltIngredients(companions, unresolved, pendingAlternatives);
   }
 }
 
 class _BuiltIngredients {
-  const _BuiltIngredients(this.companions, this.unresolved);
+  const _BuiltIngredients(
+      this.companions, this.unresolved, this.pendingAlternatives);
   final List<RecipeIngredientsCompanion> companions;
   final int unresolved;
+  final List<_PendingAlternative> pendingAlternatives;
+}
+
+/// An alternative waiting for its parent `recipe_ingredients` row id, which
+/// only exists after the batch insert of ingredient lines completes.
+class _PendingAlternative {
+  const _PendingAlternative({
+    required this.recipeId,
+    required this.sortOrder,
+    required this.altSortOrder,
+    required this.productId,
+    required this.name,
+    required this.quantity,
+    required this.unit,
+    required this.note,
+  });
+
+  final int recipeId;
+  final int sortOrder;
+  final int altSortOrder;
+  final int? productId;
+  final String name;
+  final double? quantity;
+  final String unit;
+  final String? note;
 }
 
 /// Name/alias -> product id lookup with the same plural tolerance as

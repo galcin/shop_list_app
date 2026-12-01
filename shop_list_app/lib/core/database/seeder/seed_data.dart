@@ -130,8 +130,8 @@ class SeedProduct {
   }
 }
 
-class SeedIngredient {
-  const SeedIngredient({
+class SeedIngredientAlternative {
+  const SeedIngredientAlternative({
     required this.product,
     this.name,
     this.quantity,
@@ -139,20 +139,19 @@ class SeedIngredient {
     this.note,
   });
 
-  /// Catalogue product name (or alias) this line refers to.
+  /// Catalogue product name (or alias) this alternative refers to.
   final String product;
 
-  /// Optional display override, e.g. "Garlic (whole head)".
+  /// Optional display override.
   final String? name;
   final double? quantity;
   final String unit;
   final String? note;
 
-  String get displayName => (name != null && name!.trim().isNotEmpty)
-      ? name!.trim()
-      : product.trim();
+  String get displayName =>
+      (name != null && name!.trim().isNotEmpty) ? name!.trim() : product.trim();
 
-  factory SeedIngredient.fromJson(Map<String, dynamic> json) {
+  factory SeedIngredientAlternative.fromJson(Map<String, dynamic> json) {
     final rawQty = json['quantity'];
     double? qty;
     String? note = json['note'] as String?;
@@ -164,7 +163,7 @@ class SeedIngredient {
         note ??= rawQty.trim();
       }
     }
-    return SeedIngredient(
+    return SeedIngredientAlternative(
       product: (json['product'] as String).trim(),
       name: json['name'] as String?,
       quantity: qty,
@@ -179,6 +178,76 @@ class SeedIngredient {
         if (quantity != null) 'quantity': quantity,
         if (unit.isNotEmpty) 'unit': unit,
         if (note != null) 'note': note,
+      };
+}
+
+class SeedIngredient {
+  const SeedIngredient({
+    required this.product,
+    this.name,
+    this.quantity,
+    this.unit = Units.none,
+    this.note,
+    this.optional = false,
+    this.alternatives = const [],
+  });
+
+  /// Catalogue product name (or alias) this line refers to.
+  final String product;
+
+  /// Optional display override, e.g. "Garlic (whole head)".
+  final String? name;
+  final double? quantity;
+  final String unit;
+  final String? note;
+
+  /// Explicitly marks the line as skippable, independent of [quantity].
+  final bool optional;
+
+  /// Other products that can stand in for this one.
+  final List<SeedIngredientAlternative> alternatives;
+
+  String get displayName =>
+      (name != null && name!.trim().isNotEmpty) ? name!.trim() : product.trim();
+
+  factory SeedIngredient.fromJson(Map<String, dynamic> json) {
+    final rawQty = json['quantity'];
+    double? qty;
+    String? note = json['note'] as String?;
+    if (rawQty is num) {
+      qty = rawQty.toDouble();
+    } else if (rawQty is String) {
+      qty = double.tryParse(rawQty.replaceAll(',', '.'));
+      if (qty == null && rawQty.trim().isNotEmpty) {
+        note ??= rawQty.trim();
+      }
+    }
+    final rawAlternatives = json['alternatives'];
+    return SeedIngredient(
+      product: (json['product'] as String).trim(),
+      name: json['name'] as String?,
+      quantity: qty,
+      unit: Units.normalize(json['unit'] as String?),
+      note: note,
+      optional: json['optional'] as bool? ?? false,
+      alternatives: rawAlternatives is List
+          ? rawAlternatives
+              .map((e) =>
+                  SeedIngredientAlternative.fromJson(e as Map<String, dynamic>))
+              .toList()
+          : const [],
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'product': product,
+        if (name != null) 'name': name,
+        if (quantity != null) 'quantity': quantity,
+        if (unit.isNotEmpty) 'unit': unit,
+        if (note != null) 'note': note,
+        if (optional) 'optional': optional,
+        if (alternatives.isNotEmpty)
+          'alternatives': alternatives.map((a) => a.toJson()).toList(),
       };
 }
 
@@ -231,10 +300,9 @@ class SeedRecipe {
       prepTime: (json['prepTime'] as num?)?.toInt(),
       cookTime: (json['cookTime'] as num?)?.toInt(),
       servings: (json['servings'] as num?)?.toInt(),
-      tags: (json['tags'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const [],
+      tags:
+          (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+              const [],
       imageUrl: json['imageUrl'] as String?,
       ingredients: (json['ingredients'] as List<dynamic>? ?? const [])
           .map((e) => SeedIngredient.fromJson(e as Map<String, dynamic>))

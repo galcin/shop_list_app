@@ -84,7 +84,8 @@ Future<void> main(List<String> args) async {
       errors.add('Duplicate recipe name "${r.name}"');
     }
     categoryCounts[r.category] = (categoryCounts[r.category] ?? 0) + 1;
-    if (r.ingredients.isEmpty) errors.add('Recipe "${r.name}" has no ingredients');
+    if (r.ingredients.isEmpty)
+      errors.add('Recipe "${r.name}" has no ingredients');
     if (r.instructions.isEmpty) {
       warnings.add('Recipe "${r.name}" has no instructions');
     }
@@ -111,6 +112,19 @@ Future<void> main(List<String> args) async {
       if (ing.quantity != null && ing.quantity! <= 0) {
         errors.add(
             'Recipe "${r.name}": "${ing.product}" has quantity ${ing.quantity}');
+      }
+      for (final alt in ing.alternatives) {
+        if (index.resolve(alt.product) == null) {
+          unresolved.putIfAbsent('${alt.product} (alt)', () => []).add(r.name);
+        }
+        if (!Units.isKnown(alt.unit)) {
+          errors.add('Recipe "${r.name}": unknown unit "${alt.unit}" '
+              'for alternative "${alt.product}"');
+        }
+        if (alt.quantity != null && alt.quantity! <= 0) {
+          errors.add('Recipe "${r.name}": alternative "${alt.product}" has '
+              'quantity ${alt.quantity}');
+        }
       }
     }
   }

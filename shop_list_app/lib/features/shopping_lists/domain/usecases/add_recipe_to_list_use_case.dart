@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import 'package:shop_list_app/core/error/failures.dart';
 import 'package:shop_list_app/features/products/domain/repositories/i_product_repository.dart';
+import 'package:shop_list_app/features/recipes/domain/entities/recipe.dart';
 import 'package:shop_list_app/features/recipes/domain/repositories/i_recipe_repository.dart';
 import 'package:shop_list_app/features/recipes/domain/services/ingredient_aggregator.dart';
 import 'package:shop_list_app/features/shopping_lists/domain/entities/shopping_list_entity.dart';
@@ -11,6 +12,12 @@ import 'package:shop_list_app/features/shopping_lists/domain/services/shopping_i
 ///
 /// Pass [listId] to append to an existing list, or [newListName] to create
 /// one. [servings] scales the quantities (defaults to the recipe's own).
+///
+/// Pass [resolvedIngredients] when the caller already asked the user to pick
+/// a substitute product (for lines with [Ingredient.alternatives]) and/or
+/// skip optional lines — e.g. via the ingredient substitution sheet. Those
+/// lines are expected to already be scaled to the desired [servings], so
+/// [servings] is *not* reapplied on top of them.
 class AddRecipeToListUseCase {
   AddRecipeToListUseCase(
     this._recipes,
@@ -28,6 +35,7 @@ class AddRecipeToListUseCase {
     int? listId,
     String? newListName,
     int? servings,
+    List<Ingredient>? resolvedIngredients,
   }) async {
     if (listId == null && (newListName == null || newListName.trim().isEmpty)) {
       return const Left(
@@ -42,9 +50,16 @@ class AddRecipeToListUseCase {
         return const Left(ValidationFailure('This recipe has no ingredients.'));
       }
 
+      final usingResolved = resolvedIngredients != null;
+      final recipeForAgg = usingResolved
+          ? recipe.copyWith(ingredients: resolvedIngredients)
+          : recipe;
       final aggregated = const IngredientAggregator().aggregate(
-        [recipe],
-        servingsOverride: servings != null ? {recipeId: servings} : const {},
+        [recipeForAgg],
+        // Already scaled by the caller when resolvedIngredients is set.
+        servingsOverride: !usingResolved && servings != null
+            ? {recipeId: servings}
+            : const {},
       );
 
       final targetListId = listId ??

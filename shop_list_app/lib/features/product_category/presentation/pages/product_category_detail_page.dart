@@ -79,59 +79,35 @@ class _ProductCategoryDetailPageState
       expandedHeight: 220,
       pinned: true,
       backgroundColor: theme.colorScheme.surface,
-      leading: IconButton(
-        icon: Icon(Icons.arrow_back_ios,
-            color: theme.colorScheme.onSurface, size: 20),
+      leading: _heroIconButton(
+        icon: Icons.arrow_back_ios_new,
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
-        IconButton(
-          icon: Icon(Icons.edit_outlined, color: theme.colorScheme.onSurface),
+        _heroIconButton(
+          icon: Icons.edit_outlined,
+          tooltip: 'Edit',
           onPressed: () => showEditCategorySheet(context, category),
         ),
-        IconButton(
-          icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+        _heroIconButton(
+          icon: Icons.delete_outline,
+          tooltip: 'Delete',
           onPressed: _deleteCategory,
         ),
+        const SizedBox(width: 8),
       ],
       flexibleSpace: FlexibleSpaceBar(
         background: Stack(
           fit: StackFit.expand,
           children: [
-            Container(color: accentColor.withValues(alpha: 0.12)),
-            Center(
-              child: Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accentColor.withValues(alpha: 0.25),
-                      blurRadius: 22,
-                      offset: const Offset(0, 7),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(28),
-                  child: imageName != null
-                      ? Image.asset(
-                          'assets/images/$imageName',
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Center(
-                            child: Text(emoji,
-                                style: const TextStyle(fontSize: 64)),
-                          ),
-                        )
-                      : Center(
-                          child:
-                              Text(emoji, style: const TextStyle(fontSize: 64)),
-                        ),
-                ),
-              ),
-            ),
+            imageName != null
+                ? Image.asset(
+                    'assets/images/$imageName',
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        _heroPlaceholder(accentColor, emoji),
+                  )
+                : _heroPlaceholder(accentColor, emoji),
             // Fades the hero band into the content surface below it.
             DecoratedBox(
               decoration: BoxDecoration(
@@ -146,6 +122,45 @@ class _ProductCategoryDetailPageState
           ],
         ),
       ),
+    );
+  }
+
+  /// A circular, semi-transparent dark button with a white icon so the
+  /// back/edit/delete controls stay visible over hero photos regardless of
+  /// how light/white the underlying image is.
+  Widget _heroIconButton({
+    required IconData icon,
+    required VoidCallback onPressed,
+    String? tooltip,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.35),
+        shape: const CircleBorder(),
+        child: IconButton(
+          icon: Icon(icon, color: Colors.white, size: 20),
+          tooltip: tooltip,
+          onPressed: onPressed,
+        ),
+      ),
+    );
+  }
+
+  Widget _heroPlaceholder(Color accentColor, String emoji) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accentColor.withValues(alpha: 0.9),
+            accentColor.withValues(alpha: 0.5),
+          ],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(emoji, style: const TextStyle(fontSize: 72)),
     );
   }
 

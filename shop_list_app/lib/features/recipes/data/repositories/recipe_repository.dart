@@ -36,7 +36,8 @@ class RecipeRepository implements IRecipeRepository {
       ..orderBy([(t) => OrderingTerm.asc(t.name)]);
     final trimmed = query.trim();
     if (trimmed.isNotEmpty) {
-      q.where((t) => t.name.contains(trimmed) | t.description.contains(trimmed));
+      q.where(
+          (t) => t.name.contains(trimmed) | t.description.contains(trimmed));
     }
     if (category != null && category.isNotEmpty) {
       q.where((t) => t.category.equals(category));
@@ -58,16 +59,16 @@ class RecipeRepository implements IRecipeRepository {
   @override
   Future<List<model.Recipe>> getRecipesByIds(List<int> ids) async {
     if (ids.isEmpty) return [];
-    final rows = await (_db.select(_db.recipes)..where((t) => t.id.isIn(ids)))
-        .get();
+    final rows =
+        await (_db.select(_db.recipes)..where((t) => t.id.isIn(ids))).get();
     return _attachIngredients(rows);
   }
 
   @override
   Future<int> getRecipeCount() async {
     final count = _db.recipes.id.count();
-    final row = await (_db.selectOnly(_db.recipes)..addColumns([count]))
-        .getSingle();
+    final row =
+        await (_db.selectOnly(_db.recipes)..addColumns([count])).getSingle();
     return row.read(count) ?? 0;
   }
 
@@ -155,9 +156,43 @@ class RecipeRepository implements IRecipeRepository {
             unit: Value(ingredients[i].unit),
             note: Value(ingredients[i].note),
             sortOrder: Value(i),
+            optional: Value(ingredients[i].optional),
           ),
       ]);
     });
+
+    if (ingredients.every((i) => i.alternatives.isEmpty)) return;
+
+    // recipe_ingredients rows don't come back with ids from a batch insert,
+    // so read them back by (recipeId, sortOrder) — deterministic since we
+    // just wrote them in that order — to attach alternatives.
+    final insertedRows = await (_db.select(_db.recipeIngredients)
+          ..where((t) => t.recipeId.equals(recipeId))
+          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+        .get();
+    final idBySortOrder = {for (final r in insertedRows) r.sortOrder: r.id};
+
+    final altCompanions = <RecipeIngredientAlternativesCompanion>[];
+    for (var i = 0; i < ingredients.length; i++) {
+      final lineId = idBySortOrder[i];
+      if (lineId == null) continue;
+      final alts = ingredients[i].alternatives;
+      for (var j = 0; j < alts.length; j++) {
+        altCompanions.add(RecipeIngredientAlternativesCompanion.insert(
+          recipeIngredientId: lineId,
+          productId: Value(alts[j].productId),
+          name: alts[j].name,
+          quantity: Value(alts[j].quantity),
+          unit: Value(alts[j].unit),
+          note: Value(alts[j].note),
+          sortOrder: Value(j),
+        ));
+      }
+    }
+    if (altCompanions.isNotEmpty) {
+      await _db.batch(
+          (b) => b.insertAll(_db.recipeIngredientAlternatives, altCompanions));
+    }
   }
 
   Future<List<model.Recipe>> _attachIngredients(List<Recipe> rows) async {
@@ -170,9 +205,27 @@ class RecipeRepository implements IRecipeRepository {
             (t) => OrderingTerm.asc(t.id),
           ]))
         .get();
+    final ingredientIds = ingredientRows.map((r) => r.id).toList();
+    final alternativeRows = ingredientIds.isEmpty
+        ? <RecipeIngredientAlternative>[]
+        : await (_db.select(_db.recipeIngredientAlternatives)
+              ..where((t) => t.recipeIngredientId.isIn(ingredientIds))
+              ..orderBy([
+                (t) => OrderingTerm.asc(t.sortOrder),
+                (t) => OrderingTerm.asc(t.id),
+              ]))
+            .get();
+    final altsByIngredient = <int, List<model.IngredientAlternative>>{};
+    for (final row in alternativeRows) {
+      altsByIngredient
+          .putIfAbsent(row.recipeIngredientId, () => [])
+          .add(_alternativeFromRow(row));
+    }
     final byRecipe = <int, List<model.Ingredient>>{};
     for (final row in ingredientRows) {
-      byRecipe.putIfAbsent(row.recipeId, () => []).add(_ingredientFromRow(row));
+      byRecipe
+          .putIfAbsent(row.recipeId, () => [])
+          .add(_ingredientFromRow(row, altsByIngredient[row.id] ?? const []));
     }
     return rows.map((r) => _fromRow(r, byRecipe[r.id] ?? const [])).toList();
   }
@@ -198,7 +251,24 @@ class RecipeRepository implements IRecipeRepository {
     );
   }
 
-  model.Ingredient _ingredientFromRow(RecipeIngredient row) => model.Ingredient(
+  model.Ingredient _ingredientFromRow(
+    RecipeIngredient row,
+    List<model.IngredientAlternative> alternatives,
+  ) =>
+      model.Ingredient(
+        id: row.id,
+        productId: row.productId,
+        name: row.name,
+        quantity: row.quantity,
+        unit: row.unit,
+        note: row.note,
+        optional: row.optional,
+        alternatives: alternatives,
+      );
+
+  model.IngredientAlternative _alternativeFromRow(
+          RecipeIngredientAlternative row) =>
+      model.IngredientAlternative(
         id: row.id,
         productId: row.productId,
         name: row.name,

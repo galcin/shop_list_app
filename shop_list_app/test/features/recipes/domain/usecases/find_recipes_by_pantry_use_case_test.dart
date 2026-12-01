@@ -87,4 +87,27 @@ void main() {
 
     expect(results, isEmpty);
   });
+
+  test('an alternative in the pantry satisfies the ingredient too', () async {
+    const bowl = Recipe(id: 3, name: 'Protein Bowl', ingredients: [
+      Ingredient(
+        productId: 200,
+        name: 'Chicken Breast',
+        quantity: 400,
+        unit: 'g',
+        alternatives: [
+          IngredientAlternative(
+              productId: 201, name: 'Turkey Breast', quantity: 400, unit: 'g'),
+        ],
+      ),
+    ]);
+    final useCaseWithBowl =
+        FindRecipesByPantryUseCase(_StubRecipeRepository([bowl]));
+
+    final results =
+        await useCaseWithBowl.call([_pantry('Turkey Breast', productId: 201)]);
+
+    expect(results, hasLength(1));
+    expect(results.single.percentageAvailable, 100);
+  });
 }

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shop_list_app/core/theme/colors.dart';
 import 'package:shop_list_app/features/recipes/domain/entities/recipe.dart';
 import 'package:shop_list_app/features/recipes/presentation/providers/recipe_providers.dart';
+import 'package:shop_list_app/features/recipes/presentation/widgets/ingredient_substitution_sheet.dart';
 import 'package:shop_list_app/features/recipes/presentation/widgets/recipe_image.dart';
 import 'package:shop_list_app/features/shopping_lists/presentation/providers/shopping_list_providers.dart';
 import 'package:shop_list_app/shared/extensions/context_extensions.dart';
@@ -71,6 +72,17 @@ class _RecipeDetailPageState extends ConsumerState<RecipeDetailPage>
   }
 
   Future<void> _addToShoppingList(Recipe recipe, int servings) async {
+    List<Ingredient>? resolvedIngredients;
+    if (recipeNeedsIngredientChoices(recipe)) {
+      final originalServings = recipe.servings ?? 1;
+      final forPicker = servings != originalServings
+          ? recipe.scaleServings(servings)
+          : recipe;
+      resolvedIngredients =
+          await showIngredientSubstitutionSheet(context, forPicker);
+      if (resolvedIngredients == null || !mounted) return;
+    }
+
     final target = await showShoppingListPickerSheet(
       context,
       defaultNewListName: recipe.name ?? 'Shopping list',
@@ -83,6 +95,7 @@ class _RecipeDetailPageState extends ConsumerState<RecipeDetailPage>
           listId: target.listId,
           newListName: target.newListName,
           servings: servings,
+          resolvedIngredients: resolvedIngredients,
         );
     if (!mounted) return;
     setState(() => _addingToList = false);
@@ -90,11 +103,12 @@ class _RecipeDetailPageState extends ConsumerState<RecipeDetailPage>
     result.fold(
       (f) => context.showSnackBar(f.message, isError: true),
       (listId) {
+        final count = resolvedIngredients?.length ?? recipe.ingredients.length;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             behavior: SnackBarBehavior.floating,
             content: Text(
-              '${recipe.ingredients.length} ingredients added to your list',
+              '$count ingredients added to your list',
               style: const TextStyle(fontFamily: 'Poppins'),
             ),
             action: SnackBarAction(
@@ -172,42 +186,18 @@ class _RecipeDetailPageState extends ConsumerState<RecipeDetailPage>
           backgroundColor: context.theme.scaffoldBackgroundColor,
           body: CustomScrollView(
             slivers: [
-              _buildSliverAppBar(recipe),
+              _buildSliverAppBar(recipe, currentServings),
               SliverToBoxAdapter(
                   child: _buildContent(context, recipe, scaled,
                       originalServings, currentServings)),
             ],
           ),
-          floatingActionButton: recipe.ingredients.isEmpty
-              ? null
-              : FloatingActionButton.extended(
-                  heroTag: 'recipe-add-to-list',
-                  backgroundColor: context.colorScheme.primary,
-                  foregroundColor: context.colorScheme.onPrimary,
-                  onPressed: _addingToList
-                      ? null
-                      : () => _addToShoppingList(recipe, currentServings),
-                  icon: _addingToList
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: context.colorScheme.onPrimary),
-                        )
-                      : const Icon(Icons.add_shopping_cart),
-                  label: const Text(
-                    'Add to list',
-                    style: TextStyle(
-                        fontFamily: 'Poppins', fontWeight: FontWeight.w600),
-                  ),
-                ),
         );
       },
     );
   }
 
-  Widget _buildSliverAppBar(Recipe recipe) {
+  Widget _buildSliverAppBar(Recipe recipe, int currentServings) {
     return SliverAppBar(
       expandedHeight: 260,
       pinned: true,
@@ -276,6 +266,30 @@ class _RecipeDetailPageState extends ConsumerState<RecipeDetailPage>
                 ),
               ),
             ),
+            if (recipe.ingredients.isNotEmpty)
+              Positioned(
+                right: 16,
+                bottom: 16,
+                child: FloatingActionButton(
+                  heroTag: 'recipe-add-to-list',
+                  mini: true,
+                  tooltip: 'Add to list',
+                  backgroundColor: context.colorScheme.primary,
+                  foregroundColor: context.colorScheme.onPrimary,
+                  onPressed: _addingToList
+                      ? null
+                      : () => _addToShoppingList(recipe, currentServings),
+                  child: _addingToList
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: context.colorScheme.onPrimary),
+                        )
+                      : const Icon(Icons.add_shopping_cart, size: 20),
+                ),
+              ),
           ],
         ),
       ),
@@ -343,8 +357,7 @@ class _RecipeDetailPageState extends ConsumerState<RecipeDetailPage>
                 if (recipe.servings != null)
                   _badge(
                       Icons.restaurant_outlined, '$currentServings servings'),
-                for (final tag in recipe.tags.take(3))
-                  _badge(Icons.tag, tag),
+                for (final tag in recipe.tags.take(3)) _badge(Icons.tag, tag),
               ],
             ),
           ),
@@ -503,6 +516,16 @@ class _RecipeDetailPageState extends ConsumerState<RecipeDetailPage>
                         color: Theme.of(context).textTheme.bodyLarge?.color,
                       ),
                     ),
+                    if (ing.hasAlternatives)
+                      Text(
+                        'or: ${ing.alternatives.map((a) => a.name).join(', ')}',
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: context.colorScheme.primary,
+                        ),
+                      ),
                     if (showNote)
                       Text(
                         ing.note!,

@@ -26,6 +26,7 @@ part 'app_database.g.dart';
   Products,
   Recipes,
   RecipeIngredients,
+  RecipeIngredientAlternatives,
   SyncQueue,
   ShoppingLists,
   ShoppingItems,
@@ -52,7 +53,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   /// Step-by-step migration strategy.
   ///
@@ -72,6 +73,10 @@ class AppDatabase extends _$AppDatabase {
   ///           gain is_built_in/seed_key/timestamps; app_meta table added.
   /// v11 → v12: is_extra on meal_slots — lets a day have more than one
   ///           breakfast/lunch/dinner entry.
+  /// v12 → v13: optional flag on recipe_ingredients + new
+  ///           recipe_ingredient_alternatives table, so one ingredient line
+  ///           can offer substitute products (e.g. "Turkey Breast" for
+  ///           "Chicken Breast").
   @override
   MigrationStrategy get migration {
     return MigrationStrategy(
@@ -141,6 +146,12 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 12) {
           await _tryAddColumn(m, mealSlots, mealSlots.isExtra);
+        }
+        if (from < 13) {
+          await _tryAddColumn(m, recipeIngredients, recipeIngredients.optional);
+          await _tryCreateTable(m, recipeIngredientAlternatives,
+              'recipe_ingredient_alternatives');
+          await m.createIndex(idxRecipeIngredientAlternativesIngredient);
         }
         AppLogger.instance.info('[DB] onUpgrade complete');
       },

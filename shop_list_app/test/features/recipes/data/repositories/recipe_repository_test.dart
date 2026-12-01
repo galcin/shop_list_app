@@ -50,6 +50,52 @@ void main() {
     expect(loaded.createdAt, isNotNull);
   });
 
+  test('save and load round-trips ingredient alternatives and optional flag',
+      () async {
+    final chickenId = await seedProduct('Chicken Breast');
+    final turkeyId = await seedProduct('Turkey Breast');
+    final id = await repo.saveRecipe(Recipe(
+      name: 'Protein Bowl',
+      servings: 2,
+      ingredients: [
+        Ingredient(
+          productId: chickenId,
+          name: 'Chicken Breast',
+          quantity: 400,
+          unit: 'g',
+          alternatives: [
+            IngredientAlternative(
+              productId: turkeyId,
+              name: 'Turkey Breast',
+              quantity: 400,
+              unit: 'g',
+            ),
+          ],
+        ),
+        const Ingredient(
+          name: 'Fresh Parsley',
+          quantity: 1,
+          unit: 'tbsp',
+          optional: true,
+        ),
+      ],
+    ));
+
+    final loaded = await repo.getRecipeById(id);
+
+    expect(loaded, isNotNull);
+    final chicken = loaded!.ingredients.first;
+    expect(chicken.hasAlternatives, isTrue);
+    expect(chicken.alternatives.single.name, 'Turkey Breast');
+    expect(chicken.alternatives.single.productId, turkeyId);
+    expect(chicken.isOptional, isFalse);
+
+    final parsley = loaded.ingredients[1];
+    expect(parsley.optional, isTrue);
+    expect(parsley.isOptional, isTrue, reason: 'explicit optional flag');
+    expect(parsley.hasAlternatives, isFalse);
+  });
+
   test('updating replaces the ingredient list', () async {
     final id = await repo.saveRecipe(const Recipe(name: 'Toast', ingredients: [
       Ingredient(name: 'Bread', quantity: 2, unit: 'slice'),
@@ -76,6 +122,39 @@ void main() {
 
     expect(await db.select(db.recipeIngredients).get(), isEmpty);
     expect(await repo.getRecipeCount(), 0);
+  });
+
+  test('alternatives cascade when the ingredient line is replaced or deleted',
+      () async {
+    final id = await repo.saveRecipe(const Recipe(
+      name: 'Curry',
+      ingredients: [
+        Ingredient(
+          name: 'Chicken Thighs',
+          quantity: 400,
+          unit: 'g',
+          alternatives: [
+            IngredientAlternative(name: 'Tofu', quantity: 400, unit: 'g'),
+          ],
+        ),
+      ],
+    ));
+    expect(
+        await db.select(db.recipeIngredientAlternatives).get(), hasLength(1));
+
+    // Updating drops the old ingredient line (and its alternatives) and
+    // writes a fresh one with no alternatives.
+    await repo.saveRecipe(Recipe(
+      id: id,
+      name: 'Curry',
+      ingredients: const [
+        Ingredient(name: 'Chicken Thighs', quantity: 400, unit: 'g'),
+      ],
+    ));
+    expect(await db.select(db.recipeIngredientAlternatives).get(), isEmpty);
+
+    expect(await repo.deleteRecipe(id), isTrue);
+    expect(await db.select(db.recipeIngredients).get(), isEmpty);
   });
 
   test('deleting a product unlinks ingredients instead of failing', () async {

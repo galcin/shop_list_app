@@ -96,16 +96,35 @@ class FindRecipesByPantryUseCase {
     Set<int> pantryProductIds,
     Set<String> pantryNames,
   ) {
-    if (ingredient.productId != null &&
-        pantryProductIds.contains(ingredient.productId)) {
+    if (_matches(
+        ingredient.productId, ingredient.name, pantryProductIds, pantryNames)) {
       return true;
     }
-    final name = normalizeSeedName(ingredient.name);
-    if (name.isEmpty) return false;
+    // Any alternative satisfies the ingredient too (e.g. pantry has Turkey
+    // Breast, and the recipe calls for Chicken Breast *or* Turkey Breast).
+    for (final alt in ingredient.alternatives) {
+      if (_matches(alt.productId, alt.name, pantryProductIds, pantryNames)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _matches(
+    int? productId,
+    String name,
+    Set<int> pantryProductIds,
+    Set<String> pantryNames,
+  ) {
+    if (productId != null && pantryProductIds.contains(productId)) {
+      return true;
+    }
+    final normalized = normalizeSeedName(name);
+    if (normalized.isEmpty) return false;
     for (final pantryName in pantryNames) {
-      if (pantryName == name ||
-          pantryName.contains(name) ||
-          name.contains(pantryName)) {
+      if (pantryName == normalized ||
+          pantryName.contains(normalized) ||
+          normalized.contains(pantryName)) {
         return true;
       }
     }

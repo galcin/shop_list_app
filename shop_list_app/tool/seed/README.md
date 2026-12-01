@@ -28,6 +28,34 @@ Rules the seeder follows at runtime:
   edited is left alone.
 - The first run on a database created before seed versions existed adopts rows
   that match by name, so old installs are upgraded rather than duplicated.
+- Built-in recipes whose `key` is no longer present in `recipes.json` (e.g.
+  merged into another recipe, see below) are deleted on the next seed run —
+  upgraded installs never keep an orphaned copy.
+
+## Finding & merging near-duplicate recipes
+
+Two tools support periodically sweeping `recipes.json` for recipes that are
+"almost the same" (same category, high ingredient overlap, similar
+instructions) and combining them, turning the ingredients that differ into
+`alternatives`/`optional` lines (see schema below) instead of keeping two
+near-identical recipes:
+
+- `dart run tool/seed/find_similar_recipes.dart [--threshold=0.58] [--category=...]`
+  — read-only. Writes a Markdown report of candidate duplicate clusters with
+  pairwise similarity scores and ingredient diffs, for a human to review.
+- `dart run tool/seed/merge_duplicate_recipes.dart [--dry-run]` — recomputes
+  similarity with stricter gates (an instruction-similarity floor, so recipes
+  with the same ingredients but a genuinely different technique aren't
+  merged) and "representative-linkage" grouping (a recipe can only join a
+  group if it's _directly_ similar enough to the group's anchor, which blocks
+  long transitive chains from pulling in an unrelated recipe). For every
+  group it keeps the most detailed member as the primary recipe, folds a
+  clean 1-for-1 ingredient swap into that ingredient's `alternatives`,
+  everything else only in an absorbed recipe becomes an `optional: true`
+  add-in line, unions tags, deletes the absorbed recipes' image files, and
+  writes a `tool/seed/merge_report.md` summary. Always run
+  `validate_seed.dart` and skim the report afterwards; re-run
+  `--write-manifest --bump-version` once satisfied.
 
 ## Recipe schema
 
@@ -51,7 +79,22 @@ Rules the seeder follows at runtime:
       "unit": "g"
     },
     { "product": "Carrots", "quantity": 2, "unit": "pcs" },
-    { "product": "Salt", "note": "to taste" }
+    { "product": "Salt", "note": "to taste" },
+    {
+      "product": "Chicken Breast",
+      "quantity": 400,
+      "unit": "g",
+      "alternatives": [
+        { "product": "Turkey Breast", "quantity": 400, "unit": "g" },
+        { "product": "Tofu", "quantity": 400, "unit": "g" }
+      ]
+    },
+    {
+      "product": "Fresh Parsley",
+      "quantity": 1,
+      "unit": "tbsp",
+      "optional": true
+    }
   ]
 }
 ```
@@ -60,6 +103,16 @@ Rules the seeder follows at runtime:
 - `name` is an optional display override, e.g. `"Garlic (whole head)"`.
 - Omit `quantity` for unmeasured lines and put the wording in `note`.
 - `unit` is one of: `pcs g kg ml l tsp tbsp cup clove slice bunch sprig stalk leaf head pinch handful can pack jar bottle sheet`.
+- `optional: true` marks a line as skippable (e.g. an extra garnish, or an
+  add-in absorbed from a merged recipe variant) even though it has a
+  measurable quantity. Lines without a quantity are always treated as
+  optional regardless of this flag.
+- `alternatives` is an optional list of substitute products for that one
+  line (e.g. "Turkey Breast" or "Tofu" instead of "Chicken Breast"). Each
+  entry has the same shape as an ingredient (`product`/`name`/`quantity`/
+  `unit`/`note`) minus `alternatives` itself (no nesting). The app lets the
+  user pick one when adding the recipe to a shopping list; pantry matching
+  treats any of them as satisfying that ingredient.
 - `imageUrl` is optional. Recipes without one get a category-coloured placeholder in the app;
   `tool/generate_recipe_image_flux.dart` can fill in real photos later.
 

@@ -361,7 +361,58 @@ build appbundle --release` went from 147.2MB → **94.2MB**. `products_ai` image
   showed 11.57MB → 2.68MB (-76.8%); ran it for real with no issues (0 failed, 0 already-small).
   Filenames unchanged so no `products.json`/seed-manifest version bump needed — only on-disk image
   bytes changed. Verified with a fresh release build: `flutter build apk --release
-  --split-per-abi` went from 67.1/69.2/70.7MB (armeabi-v7a/arm64-v8a/x86_64) → **58.4MB / 60.6MB /
+--split-per-abi` went from 67.1/69.2/70.7MB (armeabi-v7a/arm64-v8a/x86_64) → **58.4MB / 60.6MB /
   62.0MB**, and `flutter build appbundle --release` went from 94.2MB → **85.9MB** — matching the
   ~8.9MB saved on disk. Combined with the 2026-11-26 recipes shrink, total reduction from the
   original unshrunk baseline (161MB universal APK / 147.2MB .aab) is now ~42% smaller.
+- 2026-12-01: Added an **ingredient substitution/optional** feature and used it to deduplicate
+  near-identical recipes. Schema (DB schemaVersion 12→13): `recipe_ingredients` gained an
+  `optional` bool column (explicitly skippable regardless of quantity — `Ingredient.isOptional`
+  is now `quantity == null || optional`), and a new `recipe_ingredient_alternatives` table
+  (cascades with its parent ingredient line) lets one ingredient line offer substitute products,
+  e.g. "Turkey Breast" or "Tofu" instead of "Chicken Breast" — see
+  [recipe_ingredient_table.dart](../lib/core/database/tables/recipe_ingredient_table.dart) and
+  the new `IngredientAlternative` entity in
+  [recipe.dart](../lib/features/recipes/domain/entities/recipe.dart). Wired end-to-end:
+  [recipe_repository.dart](../lib/features/recipes/data/repositories/recipe_repository.dart)
+  reads/writes alternatives (id round-tripped via `recipeId`+`sortOrder` since batch inserts don't
+  return ids); seed JSON (`recipes.json`) ingredients can carry `"alternatives": [...]` and
+  `"optional": true` (see
+  [tool/seed/README.md](../tool/seed/README.md)); `validate_seed.dart` checks alternative products
+  resolve; `SeedService` seeds/updates alternatives in batches and — new — **deletes built-in
+  recipes whose `key` is no longer in the bundled seed**, so merging/removing a recipe actually
+  cleans up already-seeded installs instead of leaving an orphan forever.
+  [FindRecipesByPantryUseCase](../lib/features/recipes/domain/usecases/find_recipes_by_pantry_use_case.dart)
+  now treats any alternative as satisfying an ingredient. On the recipe detail page, ingredient
+  lines with alternatives show "or: X, Y"; adding a recipe with alternatives/optional lines to a
+  shopping list now shows a new
+  [ingredient_substitution_sheet.dart](../lib/features/recipes/presentation/widgets/ingredient_substitution_sheet.dart)
+  bottom sheet (radio choice per substitutable line, checkbox for optional-only lines) before
+  `AddRecipeToListUseCase`, which gained a `resolvedIngredients` param that bypasses its own
+  serving-scaling when the caller already scaled+resolved the list. Recipes with no
+  alternatives/optional lines skip the sheet entirely (zero behaviour change for the common case).
+  Used this to **merge near-duplicate recipes**: added
+  [tool/seed/find_similar_recipes.dart](../tool/seed/find_similar_recipes.dart) (read-only —
+  scores same-category pairs by ingredient-set + instruction-word Jaccard similarity, writes a
+  candidate-cluster Markdown report) and
+  [tool/seed/merge_duplicate_recipes.dart](../tool/seed/merge_duplicate_recipes.dart) (applies the
+  merge, with an instruction-similarity floor so same-ingredients-different-technique recipes
+  like "Apple Pie" vs "Apple Crumble" don't get merged just because a transitive chain connected
+  them, plus "representative-linkage" grouping — a recipe only joins a group if directly similar
+  enough to the group's anchor, not just to some other chain member — specifically to avoid that
+  kind of bad transitive merge). A clean 1-for-1 ingredient diff between the kept ("primary") and
+  absorbed recipe becomes an `alternatives` entry; anything else different becomes an
+  `optional: true` add-in line. Ran it on the full catalogue: **1945 → 1680 recipes** (265
+  absorbed into 182 merge groups, 106 alternatives + 103 optional lines added), deleted the 265
+  orphaned recipe images, re-validated with `validate_seed.dart` (clean, 11,456 ingredient lines)
+  and bumped `seed_manifest.json` to **version 5**. Added repository round-trip tests
+  (alternatives/optional, cascade-on-update/delete) and a pantry-matching-via-alternative test;
+  full suite passes (270/270, up from 258). Known scope limits, by design: the shopping-list
+  picker only applies to the single-recipe "add to list" flow on the recipe detail page, not the
+  multi-recipe weekly meal-plan shopping list generation (that path still uses each ingredient's
+  primary product, no picker); and when a merge's ingredient diff isn't a clean 1-for-1 swap (e.g.
+  2+ products differ on each side), the absorbed recipe's extra ingredients become `optional`
+  add-ins on the primary rather than guessed substitutes, which is occasionally a slightly odd fit
+  (e.g. a "beef + honey" curry absorbing a "pork + tomatoes" variant ends up with pork/tomatoes as
+  optional extras rather than pork being flagged as _the_ beef substitute) — acceptable at this
+  scale per explicit user sign-off, but worth a manual pass later if it's noticed in the UI.

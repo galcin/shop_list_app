@@ -6,13 +6,14 @@
 // fades into the content surface, a title + icon-badge row (no raw numeric
 // IDs), themed via `Theme.of(context).colorScheme` so it follows
 // Dark/Light/Green.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shop_list_app/features/product_category/domain/entities/product_category.dart';
 import 'package:shop_list_app/features/products/domain/entities/product.dart';
 import 'package:shop_list_app/features/products/presentation/providers/product_providers.dart';
 import 'package:shop_list_app/features/products/presentation/widgets/create_product_bottom_sheet.dart';
-import 'package:shop_list_app/features/products/presentation/widgets/product_image_widget.dart';
 
 class ProductDetailPage extends ConsumerStatefulWidget {
   final Product product;
@@ -148,54 +149,28 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
       expandedHeight: 240,
       pinned: true,
       backgroundColor: theme.colorScheme.surface,
-      leading: IconButton(
-        icon: Icon(Icons.arrow_back_ios,
-            color: theme.colorScheme.onSurface, size: 20),
+      leading: _heroIconButton(
+        icon: Icons.arrow_back_ios_new,
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
-        IconButton(
-          icon: Icon(Icons.edit_outlined, color: theme.colorScheme.onSurface),
+        _heroIconButton(
+          icon: Icons.edit_outlined,
           tooltip: 'Edit',
           onPressed: _openEditSheet,
         ),
-        IconButton(
-          icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+        _heroIconButton(
+          icon: Icons.delete_outline,
           tooltip: 'Delete',
           onPressed: _confirmDelete,
         ),
+        const SizedBox(width: 8),
       ],
       flexibleSpace: FlexibleSpaceBar(
         background: Stack(
           fit: StackFit.expand,
           children: [
-            Container(color: accentColor.withValues(alpha: 0.12)),
-            Center(
-              child: Container(
-                width: 140,
-                height: 140,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accentColor.withValues(alpha: 0.25),
-                      blurRadius: 22,
-                      offset: const Offset(0, 7),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(28),
-                  child: ProductImageWidget(
-                    photo: _product.photo,
-                    size: 140,
-                    borderRadius: 28,
-                    backgroundColor: Colors.transparent,
-                  ),
-                ),
-              ),
-            ),
+            _heroImage(accentColor),
             // Fades the hero band into the content surface below it.
             DecoratedBox(
               decoration: BoxDecoration(
@@ -210,6 +185,88 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// A circular, semi-transparent dark button with a white icon so the
+  /// back/edit/delete controls stay visible over hero photos regardless of
+  /// how light/white the underlying image is.
+  Widget _heroIconButton({
+    required IconData icon,
+    required VoidCallback onPressed,
+    String? tooltip,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.35),
+        shape: const CircleBorder(),
+        child: IconButton(
+          icon: Icon(icon, color: Colors.white, size: 20),
+          tooltip: tooltip,
+          onPressed: onPressed,
+        ),
+      ),
+    );
+  }
+
+  Widget _heroImage(Color accentColor) {
+    final photo = _product.photo;
+    if (photo == null || photo.isEmpty) return _heroPlaceholder(accentColor);
+
+    if (photo.startsWith('assets/')) {
+      return Image.asset(
+        photo,
+        fit: BoxFit.cover,
+        cacheWidth: 800,
+        errorBuilder: (_, __, ___) => _heroPlaceholder(accentColor),
+      );
+    }
+
+    if (photo.startsWith('/') || photo.startsWith('file://')) {
+      final file = File(photo.replaceFirst('file://', ''));
+      if (file.existsSync()) {
+        return Image.file(
+          file,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _heroPlaceholder(accentColor),
+        );
+      }
+      return _heroPlaceholder(accentColor);
+    }
+
+    // Emoji / text icon.
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accentColor.withValues(alpha: 0.9),
+            accentColor.withValues(alpha: 0.5),
+          ],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(photo, style: const TextStyle(fontSize: 72)),
+    );
+  }
+
+  Widget _heroPlaceholder(Color accentColor) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accentColor.withValues(alpha: 0.9),
+            accentColor.withValues(alpha: 0.5),
+          ],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Icon(Icons.shopping_bag_outlined,
+          size: 72, color: Colors.white.withValues(alpha: 0.9)),
     );
   }
 
