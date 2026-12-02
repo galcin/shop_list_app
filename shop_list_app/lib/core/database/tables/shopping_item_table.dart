@@ -27,4 +27,17 @@ class ShoppingItems extends Table {
       .references(ProductCategories, #id, onDelete: KeyAction.setNull)();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  // ── Family sync bookkeeping ────────────────────────────────────────────
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+  BoolColumn get isSynced => boolean().withDefault(const Constant(false))();
+
+  /// Soft-delete flag: items are tombstoned (kept, marked deleted) rather
+  /// than hard-deleted once sync is in play, so other devices learn about
+  /// the deletion instead of the row silently disappearing.
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  /// Stable UUID used to identify this item across devices once it's
+  /// synced to the family-sync backend (Supabase). Null until first synced.
+  TextColumn get remoteId => text().nullable()();
 }

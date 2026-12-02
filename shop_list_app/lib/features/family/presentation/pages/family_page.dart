@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouter;
+import 'package:shop_list_app/core/database/app_database.dart';
+import 'package:shop_list_app/core/database/tables/app_meta_table.dart';
+import 'package:shop_list_app/core/providers/core_providers.dart';
+import 'package:shop_list_app/core/sync/sync_providers.dart';
 import 'package:shop_list_app/features/auth/presentation/providers/auth_providers.dart';
 import 'package:shop_list_app/features/family/domain/entities/household.dart';
 import 'package:shop_list_app/features/family/domain/entities/household_invite.dart';
@@ -90,6 +94,21 @@ class _FamilyPageState extends ConsumerState<FamilyPage> {
       (failure) => context.showSnackBar(failure.message, isError: true),
       (_) => _refreshHousehold(),
     );
+  }
+
+  Future<void> _syncNow() async {
+    setState(() => _isBusy = true);
+    try {
+      await ref.read(shoppingListSyncRunnerProvider)();
+      if (!mounted) return;
+      context.showSnackBar('Shopping lists synced');
+      setState(() {}); // refresh the "last synced" FutureBuilder below
+    } catch (e) {
+      if (!mounted) return;
+      context.showSnackBar('Sync failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
   }
 
   @override
@@ -266,6 +285,33 @@ class _FamilyPageState extends ConsumerState<FamilyPage> {
         FilledButton(
           onPressed: _isBusy ? null : () => _inviteMember(household.id),
           child: const Text('Send invite'),
+        ),
+        const SizedBox(height: 24),
+        const Divider(),
+        const SizedBox(height: 8),
+        Text('Shopping list sync', style: context.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        FutureBuilder<AppMetaEntry?>(
+          future: (ref
+                  .read(databaseProvider)
+                  .select(ref.read(databaseProvider).appMeta)
+                ..where((t) => t.key.equals(AppMetaKeys.lastShoppingSyncAt)))
+              .getSingleOrNull(),
+          builder: (context, snapshot) {
+            final lastSynced = snapshot.data?.value;
+            return Text(
+              lastSynced == null
+                  ? 'Never synced yet'
+                  : 'Last synced: ${DateTime.parse(lastSynced).toLocal()}',
+              style: TextStyle(color: context.colorScheme.onSurfaceVariant),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _isBusy ? null : _syncNow,
+          icon: const Icon(Icons.sync),
+          label: const Text('Sync now'),
         ),
         const SizedBox(height: 24),
         OutlinedButton.icon(

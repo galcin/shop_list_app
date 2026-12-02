@@ -3148,9 +3148,15 @@ class $ShoppingListsTable extends ShoppingLists
       defaultConstraints:
           GeneratedColumn.constraintIsAlways('CHECK ("is_deleted" IN (0, 1))'),
       defaultValue: const Constant(false));
+  static const VerificationMeta _remoteIdMeta =
+      const VerificationMeta('remoteId');
+  @override
+  late final GeneratedColumn<String> remoteId = GeneratedColumn<String>(
+      'remote_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns =>
-      [id, name, createdAt, updatedAt, isSynced, isDeleted];
+      [id, name, createdAt, updatedAt, isSynced, isDeleted, remoteId];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3186,6 +3192,10 @@ class $ShoppingListsTable extends ShoppingLists
       context.handle(_isDeletedMeta,
           isDeleted.isAcceptableOrUnknown(data['is_deleted']!, _isDeletedMeta));
     }
+    if (data.containsKey('remote_id')) {
+      context.handle(_remoteIdMeta,
+          remoteId.isAcceptableOrUnknown(data['remote_id']!, _remoteIdMeta));
+    }
     return context;
   }
 
@@ -3207,6 +3217,8 @@ class $ShoppingListsTable extends ShoppingLists
           .read(DriftSqlType.bool, data['${effectivePrefix}is_synced'])!,
       isDeleted: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}is_deleted'])!,
+      remoteId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}remote_id']),
     );
   }
 
@@ -3223,13 +3235,18 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
   final DateTime updatedAt;
   final bool isSynced;
   final bool isDeleted;
+
+  /// Stable UUID used to identify this list across devices once it's
+  /// synced to the family-sync backend (Supabase). Null until first synced.
+  final String? remoteId;
   const ShoppingList(
       {required this.id,
       required this.name,
       required this.createdAt,
       required this.updatedAt,
       required this.isSynced,
-      required this.isDeleted});
+      required this.isDeleted,
+      this.remoteId});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -3239,6 +3256,9 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['is_synced'] = Variable<bool>(isSynced);
     map['is_deleted'] = Variable<bool>(isDeleted);
+    if (!nullToAbsent || remoteId != null) {
+      map['remote_id'] = Variable<String>(remoteId);
+    }
     return map;
   }
 
@@ -3250,6 +3270,9 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
       updatedAt: Value(updatedAt),
       isSynced: Value(isSynced),
       isDeleted: Value(isDeleted),
+      remoteId: remoteId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(remoteId),
     );
   }
 
@@ -3263,6 +3286,7 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       isSynced: serializer.fromJson<bool>(json['isSynced']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
+      remoteId: serializer.fromJson<String?>(json['remoteId']),
     );
   }
   @override
@@ -3275,6 +3299,7 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'isSynced': serializer.toJson<bool>(isSynced),
       'isDeleted': serializer.toJson<bool>(isDeleted),
+      'remoteId': serializer.toJson<String?>(remoteId),
     };
   }
 
@@ -3284,7 +3309,8 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
           DateTime? createdAt,
           DateTime? updatedAt,
           bool? isSynced,
-          bool? isDeleted}) =>
+          bool? isDeleted,
+          Value<String?> remoteId = const Value.absent()}) =>
       ShoppingList(
         id: id ?? this.id,
         name: name ?? this.name,
@@ -3292,6 +3318,7 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
         updatedAt: updatedAt ?? this.updatedAt,
         isSynced: isSynced ?? this.isSynced,
         isDeleted: isDeleted ?? this.isDeleted,
+        remoteId: remoteId.present ? remoteId.value : this.remoteId,
       );
   ShoppingList copyWithCompanion(ShoppingListsCompanion data) {
     return ShoppingList(
@@ -3301,6 +3328,7 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       isSynced: data.isSynced.present ? data.isSynced.value : this.isSynced,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
+      remoteId: data.remoteId.present ? data.remoteId.value : this.remoteId,
     );
   }
 
@@ -3312,14 +3340,15 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isSynced: $isSynced, ')
-          ..write('isDeleted: $isDeleted')
+          ..write('isDeleted: $isDeleted, ')
+          ..write('remoteId: $remoteId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, createdAt, updatedAt, isSynced, isDeleted);
+  int get hashCode => Object.hash(
+      id, name, createdAt, updatedAt, isSynced, isDeleted, remoteId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3329,7 +3358,8 @@ class ShoppingList extends DataClass implements Insertable<ShoppingList> {
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.isSynced == this.isSynced &&
-          other.isDeleted == this.isDeleted);
+          other.isDeleted == this.isDeleted &&
+          other.remoteId == this.remoteId);
 }
 
 class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
@@ -3339,6 +3369,7 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
   final Value<DateTime> updatedAt;
   final Value<bool> isSynced;
   final Value<bool> isDeleted;
+  final Value<String?> remoteId;
   const ShoppingListsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -3346,6 +3377,7 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     this.updatedAt = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.isDeleted = const Value.absent(),
+    this.remoteId = const Value.absent(),
   });
   ShoppingListsCompanion.insert({
     this.id = const Value.absent(),
@@ -3354,6 +3386,7 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     this.updatedAt = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.isDeleted = const Value.absent(),
+    this.remoteId = const Value.absent(),
   }) : name = Value(name);
   static Insertable<ShoppingList> custom({
     Expression<int>? id,
@@ -3362,6 +3395,7 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     Expression<DateTime>? updatedAt,
     Expression<bool>? isSynced,
     Expression<bool>? isDeleted,
+    Expression<String>? remoteId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3370,6 +3404,7 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (isSynced != null) 'is_synced': isSynced,
       if (isDeleted != null) 'is_deleted': isDeleted,
+      if (remoteId != null) 'remote_id': remoteId,
     });
   }
 
@@ -3379,7 +3414,8 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
       Value<bool>? isSynced,
-      Value<bool>? isDeleted}) {
+      Value<bool>? isDeleted,
+      Value<String?>? remoteId}) {
     return ShoppingListsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
@@ -3387,6 +3423,7 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
       updatedAt: updatedAt ?? this.updatedAt,
       isSynced: isSynced ?? this.isSynced,
       isDeleted: isDeleted ?? this.isDeleted,
+      remoteId: remoteId ?? this.remoteId,
     );
   }
 
@@ -3411,6 +3448,9 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
     if (isDeleted.present) {
       map['is_deleted'] = Variable<bool>(isDeleted.value);
     }
+    if (remoteId.present) {
+      map['remote_id'] = Variable<String>(remoteId.value);
+    }
     return map;
   }
 
@@ -3422,7 +3462,8 @@ class ShoppingListsCompanion extends UpdateCompanion<ShoppingList> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isSynced: $isSynced, ')
-          ..write('isDeleted: $isDeleted')
+          ..write('isDeleted: $isDeleted, ')
+          ..write('remoteId: $remoteId')
           ..write(')'))
         .toString();
   }
@@ -3515,6 +3556,40 @@ class $ShoppingItemsTable extends ShoppingItems
       type: DriftSqlType.dateTime,
       requiredDuringInsert: false,
       defaultValue: currentDateAndTime);
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, false,
+      type: DriftSqlType.dateTime,
+      requiredDuringInsert: false,
+      defaultValue: currentDateAndTime);
+  static const VerificationMeta _isSyncedMeta =
+      const VerificationMeta('isSynced');
+  @override
+  late final GeneratedColumn<bool> isSynced = GeneratedColumn<bool>(
+      'is_synced', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_synced" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _isDeletedMeta =
+      const VerificationMeta('isDeleted');
+  @override
+  late final GeneratedColumn<bool> isDeleted = GeneratedColumn<bool>(
+      'is_deleted', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_deleted" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _remoteIdMeta =
+      const VerificationMeta('remoteId');
+  @override
+  late final GeneratedColumn<String> remoteId = GeneratedColumn<String>(
+      'remote_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -3526,7 +3601,11 @@ class $ShoppingItemsTable extends ShoppingItems
         isChecked,
         categoryId,
         sortOrder,
-        createdAt
+        createdAt,
+        updatedAt,
+        isSynced,
+        isDeleted,
+        remoteId
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3583,6 +3662,22 @@ class $ShoppingItemsTable extends ShoppingItems
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    }
+    if (data.containsKey('is_synced')) {
+      context.handle(_isSyncedMeta,
+          isSynced.isAcceptableOrUnknown(data['is_synced']!, _isSyncedMeta));
+    }
+    if (data.containsKey('is_deleted')) {
+      context.handle(_isDeletedMeta,
+          isDeleted.isAcceptableOrUnknown(data['is_deleted']!, _isDeletedMeta));
+    }
+    if (data.containsKey('remote_id')) {
+      context.handle(_remoteIdMeta,
+          remoteId.isAcceptableOrUnknown(data['remote_id']!, _remoteIdMeta));
+    }
     return context;
   }
 
@@ -3612,6 +3707,14 @@ class $ShoppingItemsTable extends ShoppingItems
           .read(DriftSqlType.int, data['${effectivePrefix}sort_order'])!,
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
+      isSynced: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_synced'])!,
+      isDeleted: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_deleted'])!,
+      remoteId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}remote_id']),
     );
   }
 
@@ -3638,6 +3741,17 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
   final int? categoryId;
   final int sortOrder;
   final DateTime createdAt;
+  final DateTime updatedAt;
+  final bool isSynced;
+
+  /// Soft-delete flag: items are tombstoned (kept, marked deleted) rather
+  /// than hard-deleted once sync is in play, so other devices learn about
+  /// the deletion instead of the row silently disappearing.
+  final bool isDeleted;
+
+  /// Stable UUID used to identify this item across devices once it's
+  /// synced to the family-sync backend (Supabase). Null until first synced.
+  final String? remoteId;
   const ShoppingItem(
       {required this.id,
       required this.listId,
@@ -3648,7 +3762,11 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
       required this.isChecked,
       this.categoryId,
       required this.sortOrder,
-      required this.createdAt});
+      required this.createdAt,
+      required this.updatedAt,
+      required this.isSynced,
+      required this.isDeleted,
+      this.remoteId});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -3666,6 +3784,12 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
     }
     map['sort_order'] = Variable<int>(sortOrder);
     map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['is_synced'] = Variable<bool>(isSynced);
+    map['is_deleted'] = Variable<bool>(isDeleted);
+    if (!nullToAbsent || remoteId != null) {
+      map['remote_id'] = Variable<String>(remoteId);
+    }
     return map;
   }
 
@@ -3685,6 +3809,12 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
           : Value(categoryId),
       sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      isSynced: Value(isSynced),
+      isDeleted: Value(isDeleted),
+      remoteId: remoteId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(remoteId),
     );
   }
 
@@ -3702,6 +3832,10 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
       categoryId: serializer.fromJson<int?>(json['categoryId']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      isSynced: serializer.fromJson<bool>(json['isSynced']),
+      isDeleted: serializer.fromJson<bool>(json['isDeleted']),
+      remoteId: serializer.fromJson<String?>(json['remoteId']),
     );
   }
   @override
@@ -3718,6 +3852,10 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
       'categoryId': serializer.toJson<int?>(categoryId),
       'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'isSynced': serializer.toJson<bool>(isSynced),
+      'isDeleted': serializer.toJson<bool>(isDeleted),
+      'remoteId': serializer.toJson<String?>(remoteId),
     };
   }
 
@@ -3731,7 +3869,11 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
           bool? isChecked,
           Value<int?> categoryId = const Value.absent(),
           int? sortOrder,
-          DateTime? createdAt}) =>
+          DateTime? createdAt,
+          DateTime? updatedAt,
+          bool? isSynced,
+          bool? isDeleted,
+          Value<String?> remoteId = const Value.absent()}) =>
       ShoppingItem(
         id: id ?? this.id,
         listId: listId ?? this.listId,
@@ -3743,6 +3885,10 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
         categoryId: categoryId.present ? categoryId.value : this.categoryId,
         sortOrder: sortOrder ?? this.sortOrder,
         createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+        isSynced: isSynced ?? this.isSynced,
+        isDeleted: isDeleted ?? this.isDeleted,
+        remoteId: remoteId.present ? remoteId.value : this.remoteId,
       );
   ShoppingItem copyWithCompanion(ShoppingItemsCompanion data) {
     return ShoppingItem(
@@ -3757,6 +3903,10 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
           data.categoryId.present ? data.categoryId.value : this.categoryId,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      isSynced: data.isSynced.present ? data.isSynced.value : this.isSynced,
+      isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
+      remoteId: data.remoteId.present ? data.remoteId.value : this.remoteId,
     );
   }
 
@@ -3772,14 +3922,31 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
           ..write('isChecked: $isChecked, ')
           ..write('categoryId: $categoryId, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('isSynced: $isSynced, ')
+          ..write('isDeleted: $isDeleted, ')
+          ..write('remoteId: $remoteId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, listId, productId, name, quantity, unit,
-      isChecked, categoryId, sortOrder, createdAt);
+  int get hashCode => Object.hash(
+      id,
+      listId,
+      productId,
+      name,
+      quantity,
+      unit,
+      isChecked,
+      categoryId,
+      sortOrder,
+      createdAt,
+      updatedAt,
+      isSynced,
+      isDeleted,
+      remoteId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3793,7 +3960,11 @@ class ShoppingItem extends DataClass implements Insertable<ShoppingItem> {
           other.isChecked == this.isChecked &&
           other.categoryId == this.categoryId &&
           other.sortOrder == this.sortOrder &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.isSynced == this.isSynced &&
+          other.isDeleted == this.isDeleted &&
+          other.remoteId == this.remoteId);
 }
 
 class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
@@ -3807,6 +3978,10 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
   final Value<int?> categoryId;
   final Value<int> sortOrder;
   final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<bool> isSynced;
+  final Value<bool> isDeleted;
+  final Value<String?> remoteId;
   const ShoppingItemsCompanion({
     this.id = const Value.absent(),
     this.listId = const Value.absent(),
@@ -3818,6 +3993,10 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
     this.categoryId = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.isSynced = const Value.absent(),
+    this.isDeleted = const Value.absent(),
+    this.remoteId = const Value.absent(),
   });
   ShoppingItemsCompanion.insert({
     this.id = const Value.absent(),
@@ -3830,6 +4009,10 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
     this.categoryId = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.isSynced = const Value.absent(),
+    this.isDeleted = const Value.absent(),
+    this.remoteId = const Value.absent(),
   })  : listId = Value(listId),
         name = Value(name);
   static Insertable<ShoppingItem> custom({
@@ -3843,6 +4026,10 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
     Expression<int>? categoryId,
     Expression<int>? sortOrder,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<bool>? isSynced,
+    Expression<bool>? isDeleted,
+    Expression<String>? remoteId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3855,6 +4042,10 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
       if (categoryId != null) 'category_id': categoryId,
       if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (isSynced != null) 'is_synced': isSynced,
+      if (isDeleted != null) 'is_deleted': isDeleted,
+      if (remoteId != null) 'remote_id': remoteId,
     });
   }
 
@@ -3868,7 +4059,11 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
       Value<bool>? isChecked,
       Value<int?>? categoryId,
       Value<int>? sortOrder,
-      Value<DateTime>? createdAt}) {
+      Value<DateTime>? createdAt,
+      Value<DateTime>? updatedAt,
+      Value<bool>? isSynced,
+      Value<bool>? isDeleted,
+      Value<String?>? remoteId}) {
     return ShoppingItemsCompanion(
       id: id ?? this.id,
       listId: listId ?? this.listId,
@@ -3880,6 +4075,10 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
       categoryId: categoryId ?? this.categoryId,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      isSynced: isSynced ?? this.isSynced,
+      isDeleted: isDeleted ?? this.isDeleted,
+      remoteId: remoteId ?? this.remoteId,
     );
   }
 
@@ -3916,6 +4115,18 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (isSynced.present) {
+      map['is_synced'] = Variable<bool>(isSynced.value);
+    }
+    if (isDeleted.present) {
+      map['is_deleted'] = Variable<bool>(isDeleted.value);
+    }
+    if (remoteId.present) {
+      map['remote_id'] = Variable<String>(remoteId.value);
+    }
     return map;
   }
 
@@ -3931,7 +4142,11 @@ class ShoppingItemsCompanion extends UpdateCompanion<ShoppingItem> {
           ..write('isChecked: $isChecked, ')
           ..write('categoryId: $categoryId, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('isSynced: $isSynced, ')
+          ..write('isDeleted: $isDeleted, ')
+          ..write('remoteId: $remoteId')
           ..write(')'))
         .toString();
   }
@@ -8393,6 +8608,7 @@ typedef $$ShoppingListsTableCreateCompanionBuilder = ShoppingListsCompanion
   Value<DateTime> updatedAt,
   Value<bool> isSynced,
   Value<bool> isDeleted,
+  Value<String?> remoteId,
 });
 typedef $$ShoppingListsTableUpdateCompanionBuilder = ShoppingListsCompanion
     Function({
@@ -8402,6 +8618,7 @@ typedef $$ShoppingListsTableUpdateCompanionBuilder = ShoppingListsCompanion
   Value<DateTime> updatedAt,
   Value<bool> isSynced,
   Value<bool> isDeleted,
+  Value<String?> remoteId,
 });
 
 final class $$ShoppingListsTableReferences
@@ -8452,6 +8669,9 @@ class $$ShoppingListsTableFilterComposer
   ColumnFilters<bool> get isDeleted => $composableBuilder(
       column: $table.isDeleted, builder: (column) => ColumnFilters(column));
 
+  ColumnFilters<String> get remoteId => $composableBuilder(
+      column: $table.remoteId, builder: (column) => ColumnFilters(column));
+
   Expression<bool> shoppingItemsRefs(
       Expression<bool> Function($$ShoppingItemsTableFilterComposer f) f) {
     final $$ShoppingItemsTableFilterComposer composer = $composerBuilder(
@@ -8500,6 +8720,9 @@ class $$ShoppingListsTableOrderingComposer
 
   ColumnOrderings<bool> get isDeleted => $composableBuilder(
       column: $table.isDeleted, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get remoteId => $composableBuilder(
+      column: $table.remoteId, builder: (column) => ColumnOrderings(column));
 }
 
 class $$ShoppingListsTableAnnotationComposer
@@ -8528,6 +8751,9 @@ class $$ShoppingListsTableAnnotationComposer
 
   GeneratedColumn<bool> get isDeleted =>
       $composableBuilder(column: $table.isDeleted, builder: (column) => column);
+
+  GeneratedColumn<String> get remoteId =>
+      $composableBuilder(column: $table.remoteId, builder: (column) => column);
 
   Expression<T> shoppingItemsRefs<T extends Object>(
       Expression<T> Function($$ShoppingItemsTableAnnotationComposer a) f) {
@@ -8580,6 +8806,7 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
             Value<DateTime> updatedAt = const Value.absent(),
             Value<bool> isSynced = const Value.absent(),
             Value<bool> isDeleted = const Value.absent(),
+            Value<String?> remoteId = const Value.absent(),
           }) =>
               ShoppingListsCompanion(
             id: id,
@@ -8588,6 +8815,7 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
             updatedAt: updatedAt,
             isSynced: isSynced,
             isDeleted: isDeleted,
+            remoteId: remoteId,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -8596,6 +8824,7 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
             Value<DateTime> updatedAt = const Value.absent(),
             Value<bool> isSynced = const Value.absent(),
             Value<bool> isDeleted = const Value.absent(),
+            Value<String?> remoteId = const Value.absent(),
           }) =>
               ShoppingListsCompanion.insert(
             id: id,
@@ -8604,6 +8833,7 @@ class $$ShoppingListsTableTableManager extends RootTableManager<
             updatedAt: updatedAt,
             isSynced: isSynced,
             isDeleted: isDeleted,
+            remoteId: remoteId,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (
@@ -8664,6 +8894,10 @@ typedef $$ShoppingItemsTableCreateCompanionBuilder = ShoppingItemsCompanion
   Value<int?> categoryId,
   Value<int> sortOrder,
   Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<bool> isSynced,
+  Value<bool> isDeleted,
+  Value<String?> remoteId,
 });
 typedef $$ShoppingItemsTableUpdateCompanionBuilder = ShoppingItemsCompanion
     Function({
@@ -8677,6 +8911,10 @@ typedef $$ShoppingItemsTableUpdateCompanionBuilder = ShoppingItemsCompanion
   Value<int?> categoryId,
   Value<int> sortOrder,
   Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<bool> isSynced,
+  Value<bool> isDeleted,
+  Value<String?> remoteId,
 });
 
 final class $$ShoppingItemsTableReferences
@@ -8760,6 +8998,18 @@ class $$ShoppingItemsTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isSynced => $composableBuilder(
+      column: $table.isSynced, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isDeleted => $composableBuilder(
+      column: $table.isDeleted, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get remoteId => $composableBuilder(
+      column: $table.remoteId, builder: (column) => ColumnFilters(column));
 
   $$ShoppingListsTableFilterComposer get listId {
     final $$ShoppingListsTableFilterComposer composer = $composerBuilder(
@@ -8852,6 +9102,18 @@ class $$ShoppingItemsTableOrderingComposer
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isSynced => $composableBuilder(
+      column: $table.isSynced, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isDeleted => $composableBuilder(
+      column: $table.isDeleted, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get remoteId => $composableBuilder(
+      column: $table.remoteId, builder: (column) => ColumnOrderings(column));
+
   $$ShoppingListsTableOrderingComposer get listId {
     final $$ShoppingListsTableOrderingComposer composer = $composerBuilder(
         composer: this,
@@ -8942,6 +9204,18 @@ class $$ShoppingItemsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isSynced =>
+      $composableBuilder(column: $table.isSynced, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDeleted =>
+      $composableBuilder(column: $table.isDeleted, builder: (column) => column);
+
+  GeneratedColumn<String> get remoteId =>
+      $composableBuilder(column: $table.remoteId, builder: (column) => column);
 
   $$ShoppingListsTableAnnotationComposer get listId {
     final $$ShoppingListsTableAnnotationComposer composer = $composerBuilder(
@@ -9038,6 +9312,10 @@ class $$ShoppingItemsTableTableManager extends RootTableManager<
             Value<int?> categoryId = const Value.absent(),
             Value<int> sortOrder = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
+            Value<DateTime> updatedAt = const Value.absent(),
+            Value<bool> isSynced = const Value.absent(),
+            Value<bool> isDeleted = const Value.absent(),
+            Value<String?> remoteId = const Value.absent(),
           }) =>
               ShoppingItemsCompanion(
             id: id,
@@ -9050,6 +9328,10 @@ class $$ShoppingItemsTableTableManager extends RootTableManager<
             categoryId: categoryId,
             sortOrder: sortOrder,
             createdAt: createdAt,
+            updatedAt: updatedAt,
+            isSynced: isSynced,
+            isDeleted: isDeleted,
+            remoteId: remoteId,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -9062,6 +9344,10 @@ class $$ShoppingItemsTableTableManager extends RootTableManager<
             Value<int?> categoryId = const Value.absent(),
             Value<int> sortOrder = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
+            Value<DateTime> updatedAt = const Value.absent(),
+            Value<bool> isSynced = const Value.absent(),
+            Value<bool> isDeleted = const Value.absent(),
+            Value<String?> remoteId = const Value.absent(),
           }) =>
               ShoppingItemsCompanion.insert(
             id: id,
@@ -9074,6 +9360,10 @@ class $$ShoppingItemsTableTableManager extends RootTableManager<
             categoryId: categoryId,
             sortOrder: sortOrder,
             createdAt: createdAt,
+            updatedAt: updatedAt,
+            isSynced: isSynced,
+            isDeleted: isDeleted,
+            remoteId: remoteId,
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (

@@ -74,16 +74,67 @@ household).
 
 ## Still to design/build
 
-- Actual data sync: either Supabase Realtime/Postgres tables mirroring the
-  Drift schema, or keep the `SyncQueue`-as-outbox approach but push/pull
-  against Supabase REST/Realtime instead of a custom relay. Needs a fresh
-  design pass before implementation — the phased plan below predates the
-  Supabase decision and should be revisited (schema-prep step is still
-  likely needed; the custom "Server" phase is now replaced by Supabase
-  project configuration + RLS policies instead of a Dart `shelf` service).
+- Data sync for recipes/pantry/meal plans (shopping lists are now done —
+  see below). Same approach can likely be reused: per-entity remoteId +
+  mirror Supabase table + push/pull in a sync service, registered with the
+  same scheduler.
 - No automatic "you've been invited" email is sent yet (would need custom
   SMTP configured in the Supabase dashboard) — invitees must be told
   out-of-band to sign in with the invited email.
+
+## Shopping list sync — IMPLEMENTED (2026-12-02, part 3)
+
+- Local schema (Drift v14, migration in
+  [app_database.dart](lib/core/database/app_database.dart)): `shopping_lists`
+  gained `remoteId`; `shopping_items` gained `remoteId`/`updatedAt`/
+  `isSynced`/`isDeleted`. Items are now soft-deleted (tombstoned) instead of
+  hard-deleted, and every mutation in
+  [shopping_list_data_source.dart](lib/features/shopping_lists/data/datasources/shopping_list_data_source.dart)
+  resets `isSynced` to false and bumps `updatedAt`; `remoteId` (a UUID) is
+  generated at creation time for both lists and items.
+- Supabase mirror schema at
+  [supabase/migrations/0002_shopping_sync.sql](supabase/migrations/0002_shopping_sync.sql)
+  (run after 0001) — `shopping_lists`/`shopping_items` tables keyed by
+  `remote_id`, scoped by `household_id` (lists) / joined through the parent
+  list (items), RLS via the `is_household_member()` helper, plus the same
+  `grant ... to authenticated` statements the first migration needed.
+  **Known limitation**: `productId`/`categoryId` on items are per-device
+  integer FKs into the local product catalogue and are deliberately **not**
+  synced in this first pass — only name/quantity/unit/checked/sort order
+  travel across devices.
+- [ShoppingListSyncService](lib/core/sync/shopping_list_sync_service.dart):
+  push (upload local rows where `isSynced=false`, generating/saving a
+  `remoteId` first if missing, via Supabase `upsert`) then pull (fetch all
+  remote rows for the household, apply any whose `updatedAt` is newer than
+  the local copy — last-write-wins; insert new local rows for remote rows
+  not seen locally yet). Records the sync time in `app_meta` under
+  `AppMetaKeys.lastShoppingSyncAt`.
+- Scheduling: [app.dart](lib/app.dart)'s `_AppState` runs one sync shortly
+  after launch, on every app resume (`AppLifecycleState.resumed`), and on a
+  `Timer.periodic` every **3 hours** while the app is in the foreground —
+  per the user's "check once every 2-3 hours" requirement. True background
+  sync while the app is fully closed is NOT implemented (would need
+  WorkManager/BGTaskScheduler — a later phase if ever needed). The sync
+  runner ([sync_providers.dart](lib/core/sync/sync_providers.dart)) is a
+  no-op if the user isn't signed in or isn't in a household yet.
+- Manual testing aid: Settings → Family → household view has a "Sync now"
+  button plus a "Last synced: ..." indicator, so sync can be tested
+  immediately instead of waiting for the 3-hour timer.
+- Verified: `flutter analyze` clean, full `flutter test` suite (270/270)
+  passes (including the pre-existing migration test, after fixing a bug
+  this change surfaced — see note below).
+
+### Gotcha fixed along the way
+
+SQLite rejects `ALTER TABLE ... ADD COLUMN` for a `NOT NULL` column with a
+**non-constant** default (e.g. `CURRENT_TIMESTAMP`) — only `CREATE TABLE`
+allows that. The `shopping_items.updatedAt` migration step
+(`dateTime().withDefault(currentDateAndTime)`) hit exactly this and failed
+silently (caught by the migration's generic "already exists" try/catch,
+which masked the real error), leaving the column missing and crashing row
+mapping. Fixed by raw-adding the column as plain nullable `INTEGER` and
+backfilling from `createdAt`, same pattern already used elsewhere in this
+file for `product_categories.createdAt`/`updatedAt`.
 
 ## (Superseded) original self-hosted plan — kept for reference
 
@@ -158,8 +209,9 @@ the existing offline-first/Drift design):
 
 ## Next action when resuming this work
 
-Run the SQL migration in the Supabase dashboard if not done yet, then decide
-the sync transport (Realtime subscriptions vs. poll-based REST against a
-Postgres mirror of the synced tables) and start wiring actual data sync
-(shopping lists first, as it already has `isSynced`/`isDeleted`/`updatedAt`).
+Extend the same remoteId + mirror-table + push/pull pattern to recipes,
+pantry, and meal plans (each needs its own Drift migration for
+remoteId/updatedAt/isDeleted/isSynced where missing, its own Supabase mirror
+table + RLS, and its own sync-service push/pull logic registered with the
+same `_AppState` scheduler in [app.dart](lib/app.dart)).
 

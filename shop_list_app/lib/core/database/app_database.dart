@@ -53,7 +53,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   /// Step-by-step migration strategy.
   ///
@@ -77,6 +77,11 @@ class AppDatabase extends _$AppDatabase {
   ///           recipe_ingredient_alternatives table, so one ingredient line
   ///           can offer substitute products (e.g. "Turkey Breast" for
   ///           "Chicken Breast").
+  /// v13 → v14: remote_id on shopping_lists, and remote_id/updated_at/
+  ///           is_deleted/is_synced on shopping_items — needed for
+  ///           cross-device family sync (last-write-wins by updatedAt,
+  ///           soft-delete tombstones, remoteId as the stable cross-device
+  ///           key).
   @override
   MigrationStrategy get migration {
     return MigrationStrategy(
@@ -152,6 +157,20 @@ class AppDatabase extends _$AppDatabase {
           await _tryCreateTable(m, recipeIngredientAlternatives,
               'recipe_ingredient_alternatives');
           await m.createIndex(idxRecipeIngredientAlternativesIngredient);
+        }
+        if (from < 14) {
+          await _tryAddColumn(m, shoppingLists, shoppingLists.remoteId);
+          await _tryAddColumn(m, shoppingItems, shoppingItems.remoteId);
+          // SQLite rejects ALTER TABLE ADD COLUMN for a NOT NULL column with
+          // a non-constant default (CURRENT_TIMESTAMP) — add it as a plain
+          // nullable column instead and backfill from createdAt.
+          await _tryRawAddColumn('shopping_items', 'updated_at', 'INTEGER');
+          await customStatement(
+            'UPDATE shopping_items SET updated_at = created_at '
+            'WHERE updated_at IS NULL',
+          );
+          await _tryAddColumn(m, shoppingItems, shoppingItems.isSynced);
+          await _tryAddColumn(m, shoppingItems, shoppingItems.isDeleted);
         }
         AppLogger.instance.info('[DB] onUpgrade complete');
       },

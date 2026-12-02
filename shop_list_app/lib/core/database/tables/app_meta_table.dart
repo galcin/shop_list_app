@@ -18,4 +18,7 @@ class AppMetaKeys {
 
   /// Version of the bundled seed data last applied to this database.
   static const String seedVersion = 'seed_version';
+
+  /// ISO-8601 timestamp of the last successful shopping-list family sync.
+  static const String lastShoppingSyncAt = 'last_shopping_sync_at';
 }

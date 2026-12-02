@@ -2,12 +2,14 @@ import 'package:drift/drift.dart';
 import 'package:shop_list_app/core/database/app_database.dart';
 import 'package:shop_list_app/features/shopping_lists/domain/entities/shopping_item_entity.dart';
 import 'package:shop_list_app/features/shopping_lists/domain/entities/shopping_list_entity.dart';
+import 'package:uuid/uuid.dart';
 
 /// Drift-backed data source for all shopping list operations.
 class ShoppingListDataSource {
   ShoppingListDataSource(this._db);
 
   final AppDatabase _db;
+  static const _uuid = Uuid();
 
   // ── Lists ──────────────────────────────────────────────────────────────────
 
@@ -45,21 +47,26 @@ class ShoppingListDataSource {
           .write(ShoppingListsCompanion(
         name: Value(list.name),
         updatedAt: Value(DateTime.now()),
+        isSynced: const Value(false),
       ));
       return list.id!;
     } else {
       // Insert
       return _db.into(_db.shoppingLists).insert(
-            ShoppingListsCompanion.insert(name: list.name),
+            ShoppingListsCompanion.insert(
+              name: list.name,
+              remoteId: Value(_uuid.v4()),
+            ),
           );
     }
   }
 
   Future<void> softDeleteList(int id) async {
     await (_db.update(_db.shoppingLists)..where((t) => t.id.equals(id)))
-        .write(const ShoppingListsCompanion(
-      isDeleted: Value(true),
-      updatedAt: Value.absent(), // will use current time via trigger-like logic
+        .write(ShoppingListsCompanion(
+      isDeleted: const Value(true),
+      updatedAt: Value(DateTime.now()),
+      isSynced: const Value(false),
     ));
   }
 
@@ -75,6 +82,7 @@ class ShoppingListDataSource {
             unit: Value(item.unit),
             categoryId: Value(item.categoryId),
             sortOrder: Value(item.sortOrder),
+            remoteId: Value(_uuid.v4()),
           ),
         );
     await _updateListUpdatedAt(item.listId);
@@ -87,8 +95,15 @@ class ShoppingListDataSource {
           ..where((t) => t.id.equals(itemId)))
         .getSingleOrNull();
     if (item == null) return;
-    await (_db.delete(_db.shoppingItems)..where((t) => t.id.equals(itemId)))
-        .go();
+    // Soft-delete (tombstone) rather than hard-delete, so other devices
+    // learn about the deletion the next time they sync instead of the row
+    // just silently disappearing.
+    await (_db.update(_db.shoppingItems)..where((t) => t.id.equals(itemId)))
+        .write(ShoppingItemsCompanion(
+      isDeleted: const Value(true),
+      updatedAt: Value(DateTime.now()),
+      isSynced: const Value(false),
+    ));
     await _updateListUpdatedAt(item.listId);
   }
 
@@ -102,6 +117,8 @@ class ShoppingListDataSource {
       isChecked: Value(item.isChecked),
       categoryId: Value(item.categoryId),
       sortOrder: Value(item.sortOrder),
+      updatedAt: Value(DateTime.now()),
+      isSynced: const Value(false),
     ));
     await _updateListUpdatedAt(item.listId);
   }
@@ -113,7 +130,11 @@ class ShoppingListDataSource {
         .getSingleOrNull();
     if (row == null) return;
     await (_db.update(_db.shoppingItems)..where((t) => t.id.equals(itemId)))
-        .write(ShoppingItemsCompanion(isChecked: Value(!row.isChecked)));
+        .write(ShoppingItemsCompanion(
+      isChecked: Value(!row.isChecked),
+      updatedAt: Value(DateTime.now()),
+      isSynced: const Value(false),
+    ));
     await _updateListUpdatedAt(row.listId);
   }
 
@@ -144,6 +165,7 @@ class ShoppingListDataSource {
                 unit: Value(item.unit),
                 categoryId: Value(item.categoryId),
                 sortOrder: Value(item.sortOrder),
+                remoteId: Value(_uuid.v4()),
               ))
           .toList();
 
@@ -166,7 +188,7 @@ class ShoppingListDataSource {
 
   Future<List<ShoppingItemEntity>> _itemsForList(int listId) async {
     final rows = await (_db.select(_db.shoppingItems)
-          ..where((t) => t.listId.equals(listId))
+          ..where((t) => t.listId.equals(listId) & t.isDeleted.equals(false))
           ..orderBy([
             (t) => OrderingTerm.asc(t.sortOrder),
             (t) => OrderingTerm.asc(t.createdAt),
