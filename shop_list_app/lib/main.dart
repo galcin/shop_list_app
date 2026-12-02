@@ -2,10 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shop_list_app/core/config/supabase_config.dart';
 import 'package:shop_list_app/core/database/app_database.dart';
 import 'package:shop_list_app/core/navigation/app_route.dart';
 import 'package:shop_list_app/core/theme/theme_simple.dart';
 import 'package:shop_list_app/core/utils/app_logger.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app.dart';
 
@@ -17,6 +19,12 @@ void main(List<String> args) async {
 
   // Initialize theme BEFORE creating ProviderScope
   await initializeTheme();
+
+  // Initialize Supabase (auth today; data sync in a later pass).
+  await Supabase.initialize(
+    url: SupabaseConfig.url,
+    publishableKey: SupabaseConfig.anonKey,
+  );
 
   // Capture Flutter framework errors (widget build errors, etc.).
   FlutterError.onError = (FlutterErrorDetails details) {

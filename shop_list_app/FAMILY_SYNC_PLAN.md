@@ -1,20 +1,98 @@
 # Family Sync / Household Sharing — Implementation Plan
 
-Status: **planned, not started** (as of 2026-11-29).
+Status: **in progress** — auth foundation landed 2026-12-02 (see below). Household/invite/data-sync still not started.
 
-## Goal & confirmed constraints
+## Goal & constraints (updated 2026-12-02 — supersedes the self-hosted decision below)
 
 The user wants **full family data sync** (not just shopping lists — recipes,
 pantry, shopping lists, and meal plans should all be shared across a
-household), with these constraints:
+household).
 
-- Willing to use an **online hosting server**, as long as it's **self-hosted**
-  rather than a third-party SaaS platform (no Firebase, Supabase, AWS
-  Amplify, etc.).
-- Sync latency of **"within a minute or next app open" is acceptable** — no
-  need for instant push notifications, which avoids requiring Firebase Cloud
-  Messaging / APNs (both third-party push services).
+- **Decision reversed 2026-12-02: the backend will be Supabase** (hosted
+  Postgres + Auth), not a self-hosted relay server. The "no third-party SaaS"
+  constraint below is no longer in effect.
+- Auth: **email OTP (one-time 6-digit code)**, no passwords, no magic-link
+  (avoids deep-link/universal-link setup). Chosen partly for security —
+  guarantees the stored email is real/verified, not arbitrary.
 - Household size: **5+ people/devices**.
+- Invite-by-email design (not yet implemented): a `household_invites` table
+  in Supabase (email, household_id, invited_by, status) guarded by Row Level
+  Security. The owner inserts an invite row for an email; no transactional
+  "you've been invited" email is sent automatically (would need custom SMTP
+  config in Supabase) — the invitee must be told out-of-band to install the
+  app and sign in with that email, at which point the app finds the pending
+  invite row and offers to join.
+
+## What's implemented so far (2026-12-02)
+
+- Supabase project created; URL + anon/publishable key stored in
+  [lib/core/config/supabase_config.dart](lib/core/config/supabase_config.dart)
+  (safe to commit — it's the public anon key, protected by RLS; never add the
+  `service_role` key here).
+- `supabase_flutter` dependency added; `Supabase.initialize(...)` called in
+  [lib/main.dart](lib/main.dart) before `runApp`.
+- New `lib/features/auth/` slice (domain/data/presentation), following the
+  project's usual Clean Architecture conventions:
+  - Domain entity `AppAuthUser` (named to avoid colliding with Supabase's own
+    `AuthUser` class), `IAuthRepository`, use cases `SendOtpUseCase` /
+    `VerifyOtpUseCase` / `SignOutUseCase` (all `Either<Failure, T>`).
+  - Data: `SupabaseAuthRepository` wraps `Supabase.instance.client.auth`
+    (`signInWithOtp`, `verifyOTP(type: OtpType.email)`, `signOut`,
+    `onAuthStateChange`).
+  - Presentation: `authProviders` (Riverpod), `AccountPage` — email entry →
+    6-digit code entry → signed in/out, reachable from Settings → "Account"
+    → route `/settings/account`.
+- **This is additive only** — signing in does not gate app usage or sync any
+  data yet; it just establishes "who you are" ahead of the household/invite
+  work. Verified `flutter analyze` clean and full `flutter test` suite
+  (270/270) still passes.
+
+## What's implemented so far (2026-12-02, part 2 — household/invites)
+
+- SQL schema + RLS at
+  [supabase/migrations/0001_household_invites.sql](supabase/migrations/0001_household_invites.sql)
+  — run once in the Supabase SQL Editor. Tables: `households`,
+  `household_members` (one row per user per household; `role` is
+  `'owner'`/`'member'`; denormalized `email` column for display without
+  needing admin access to `auth.users`), `household_invites` (`status`
+  `'pending'`/`'accepted'`/`'revoked'`, unique partial index so only one
+  pending invite per household+email). A `SECURITY DEFINER` helper function
+  `is_household_member()` avoids RLS self-recursion on `household_members`.
+  First-cut model: **a user belongs to at most one household**.
+- New `lib/features/family/` slice (domain/data/presentation), same
+  Clean Architecture shape as `auth`: entities `Household` /
+  `HouseholdMember` / `HouseholdInvite`; `IHouseholdRepository` +
+  `SupabaseHouseholdRepository`; use cases for create/get-mine/get-members/
+  invite/get-my-pending-invites/get-household-invites/accept/revoke/leave.
+  `FamilyPage` (Settings → Family → `/settings/family`) handles all three
+  states: signed-out prompt, signed-in-no-household (pending invites to
+  accept + create-household form), and in-a-household (member list,
+  invite-by-email form, leave button).
+- Still **no data sync** — this only manages household membership/invites,
+  not shopping lists/recipes/pantry/meal-plan content. Verified
+  `flutter analyze` clean and full `flutter test` suite (270/270) passes.
+
+## Still to design/build
+
+- Actual data sync: either Supabase Realtime/Postgres tables mirroring the
+  Drift schema, or keep the `SyncQueue`-as-outbox approach but push/pull
+  against Supabase REST/Realtime instead of a custom relay. Needs a fresh
+  design pass before implementation — the phased plan below predates the
+  Supabase decision and should be revisited (schema-prep step is still
+  likely needed; the custom "Server" phase is now replaced by Supabase
+  project configuration + RLS policies instead of a Dart `shelf` service).
+- No automatic "you've been invited" email is sent yet (would need custom
+  SMTP configured in the Supabase dashboard) — invitees must be told
+  out-of-band to sign in with the invited email.
+
+## (Superseded) original self-hosted plan — kept for reference
+
+Previously the constraint was: willing to use an online hosting server, but
+**only if self-hosted** (no Firebase/Supabase/Amplify), with a device-token
+based invite-code join flow and no email/password auth at all, plus a custom
+Dart `shelf`/SQLite relay server. That direction is no longer being pursued
+(see "Goal & constraints" above) — details below are historical context
+only.
 
 ## Current state of the codebase (as of this plan)
 
@@ -23,13 +101,14 @@ household), with these constraints:
   JSON, `createdAt`, `retryCount`, `error`). Nothing reads/writes it yet.
 - [lib/core/network/api_client.dart](lib/core/network/api_client.dart) —
   empty placeholder class, no HTTP implementation.
-- No auth, no household/device concept, no server, no sync engine exist yet.
+- No household/device concept, no server, no sync engine exist yet (auth
+  now exists — see above).
 - `shopping_lists` table already has `isSynced`/`isDeleted`/`updatedAt` —
   ahead of the curve. Other tables (e.g. `shopping_items`) are missing
   `updatedAt`/soft-delete and need a migration before sync can do
   last-write-wins conflict resolution on them.
 
-## Agreed architecture
+## (Historical) agreed architecture — self-hosted relay, superseded
 
 Self-hosted, schema-agnostic relay server + client-side merge logic (fits
 the existing offline-first/Drift design):
@@ -60,7 +139,7 @@ the existing offline-first/Drift design):
    Tunnel for free automatic HTTPS. Data only ever touches the self-hosted
    server, never a third party's database.
 
-## Phased implementation plan
+## (Historical) phased implementation plan — self-hosted, superseded
 
 1. **Schema prep** — migration (next version, v13) adding missing
    `updatedAt`/`isDeleted` columns app-wide so every synced table supports
@@ -79,6 +158,8 @@ the existing offline-first/Drift design):
 
 ## Next action when resuming this work
 
-Ask the user which phase to start with — recommended starting point is
-**Phase 1 (schema migration)** since it's required regardless of later
-server/transport choices.
+Run the SQL migration in the Supabase dashboard if not done yet, then decide
+the sync transport (Realtime subscriptions vs. poll-based REST against a
+Postgres mirror of the synced tables) and start wiring actual data sync
+(shopping lists first, as it already has `isSynced`/`isDeleted`/`updatedAt`).
+

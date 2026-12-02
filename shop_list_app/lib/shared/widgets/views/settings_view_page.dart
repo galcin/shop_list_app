@@ -82,6 +82,22 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/data'),
           ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.person_outline),
+            title: const Text('Account'),
+            subtitle: const Text('Sign in to prepare for family sync'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/account'),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.family_restroom_outlined),
+            title: const Text('Family'),
+            subtitle: const Text('Create or join a household'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/family'),
+          ),
         ],
       ),
     );

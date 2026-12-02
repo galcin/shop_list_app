@@ -134,8 +134,10 @@ class MealPlanDataSource {
     // Update plan's updatedAt
     final slot = await (_db.select(_db.mealSlots)
           ..where((t) => t.id.equals(slotId)))
-        .getSingle();
-    await updatePlan(slot.planId);
+        .getSingleOrNull();
+    if (slot != null) {
+      await updatePlan(slot.planId);
+    }
   }
 
   /// Clear a meal slot. Extra slots are deleted entirely; the one default
@@ -282,18 +284,16 @@ class MealPlanDataSource {
   // ── Private helpers ────────────────────────────────────────────────────────
 
   Future<List<entity.MealSlot>> _slotsForPlan(int planId) async {
-    // Safety net: an extra slot that got left empty (e.g. the recipe picker
-    // was dismissed without a selection) has no purpose, so sweep those up
-    // before reading. The default slot per (date, mealType) is never
-    // touched here since it isn't marked `isExtra`.
-    await (_db.delete(_db.mealSlots)
-          ..where((t) =>
-              t.planId.equals(planId) &
-              t.isExtra.equals(true) &
-              t.recipeId.isNull() &
-              t.customName.isNull()))
-        .go();
-
+    // Note: empty "extra" slots are intentionally NOT swept up here. This
+    // method runs on every plan-stream emission, including the one
+    // triggered by addExtraSlot() itself (via updatePlan()) — sweeping here
+    // would delete the just-created empty slot out from under the user
+    // before they've had a chance to pick a recipe for it in the bottom
+    // sheet, causing assignRecipeToSlot() to fail with "Bad state: No
+    // element" (slot id no longer exists). Cleanup of abandoned empty extra
+    // slots (picker dismissed without a selection) is instead handled
+    // explicitly in menu_view.dart's `_showRecipePicker` after the sheet
+    // closes.
     final slots = await (_db.select(_db.mealSlots)
           ..where((t) => t.planId.equals(planId))
           ..orderBy([(t) => OrderingTerm.asc(t.date)]))

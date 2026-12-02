@@ -38,6 +38,9 @@ dependencies:
   shared_preferences: ^2.3.0
   image_picker: ^1.1.2
 
+  # Auth / backend (family sync)
+  supabase_flutter: ^2.8.0
+
   # Backup / restore (export and import of user data)
   share_plus: ^10.1.0
   file_picker: ^8.1.0
